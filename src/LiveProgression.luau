@@ -16,6 +16,7 @@ local QuestLogic=require(R.Shared.QuestLogic)
 local QuestContext=require(R.Client.services.ClientQuestContext)
 local Items=require(R.Shared.ItemDefs)
 local Progression = {}
+local Lineup=bundled.LiveLineup()
 local function read(key) return Fusion.peek(Data[key]) end
 local function request(remote, ...)
     local result = remote:InvokeServer(...)
@@ -40,10 +41,10 @@ function Progression.plan(v)
                             for uid,champion in pairs(champions) do
                                 local definition=Characters.get(champion.id)
                                 if not isEquipped(uid) and (not objective.element or definition.element==objective.element) and (not objective.shiny or champion.shiny) then
-                                    local team=table.clone(equipped)
-                                    if #team>=(read("EquipSlots") or 1) then table.remove(team) end
-                                    table.insert(team,uid)
-                                    return {flag="questTasks",label="Equip quest champion",run=function() Network.SetEquippedChampions:FireServer(team); return true end}
+                                    local team=Lineup.forQuest(champions,equipped,uid,read("EquipSlots") or 1,Rules)
+                                    if team then
+                                        return {flag="questTasks",label="Equip quest champion",run=function() Network.SetEquippedChampions:FireServer(team); return true end}
+                                    end
                                 end
                             end
                         end

@@ -1668,6 +1668,13 @@ function Components.Slider(data)
 		if data.Callback then Library:SafeCall(data.Callback, value) end
 	end
 
+	function self:SetRange(minimum,maximum)
+		assert(type(minimum)=="number" and type(maximum)=="number" and maximum>=minimum,"Invalid slider range")
+		minV,maxV=minimum,maximum
+		self:Set(self.Value)
+	end
+	function self:GetRange()return minV,maxV end
+
 	-- typed input: parse the first number from the text on commit (ignores the
 	-- suffix), else revert to the current value
 	maid:GiveTask(valueText.FocusLost:Connect(function()

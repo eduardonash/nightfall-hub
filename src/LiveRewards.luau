@@ -13,6 +13,7 @@ local SeasonPass = require(ReplicatedStorage.Client.services.ClientSeasonPassSer
 local ChampionRanking = require(ReplicatedStorage.Shared.ChampionRanking)
 local UIGlobals = require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local Network = require(ReplicatedStorage.Network)
+local IndexRewards=require(ReplicatedStorage.Client.services.ClientIndexRewards)
 local Rewards = {}
 
 function Rewards.new(state, settings)
@@ -52,6 +53,19 @@ function Rewards.new(state, settings)
                 return Network.ClaimDailyBonus:InvokeServer()
             end)
             if action then return action end
+        end
+        if settings.values.discoveries then
+            local index=Fusion.peek(IndexRewards)
+            if index and index.count>0 then
+                local keys=table.clone(index.discoveries.ids)
+                for _,tier in ipairs(index.tiers)do table.insert(keys,tostring(tier.trackId).."/"..tostring(tier.tier))end
+                table.sort(keys)
+                local action=operation("index/"..table.concat(keys,","),"discoveries","Claim index rewards",function()
+                    if Fusion.peek(IndexRewards).count<=0 then return true end
+                    return Network.ClaimAllDiscoveries:InvokeServer()
+                end)
+                if action then return action end
+            end
         end
         local milestoneContext = { stats = read("Stats"), discoveredCharacters = read("DiscoveredCharacters"), claimedMilestones = read("ClaimedMilestones") }
         for _, tier in ipairs(MilestoneLogic.allReadyTiers(milestoneContext)) do

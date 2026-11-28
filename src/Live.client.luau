@@ -66,7 +66,7 @@ local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobal
 local fusion=require(ReplicatedStorage.Packages.Fusion)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.1.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -121,6 +121,9 @@ end
 local syncing = true
 local function refresh()
     for name, items in pairs(LiveGame.catalogs(settings.values)) do catalogs[name]=items end
+    local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
+    settings.fields.pulls.max=maximum
+    catalogs.summonCapacity={{id=tostring(maximum),label=tostring(extra)}}
     catalogs.targetingModes=Targeting.modes
     catalogs.enemyCategories=Targeting.categories
     local seen, list = {}, {}
@@ -202,11 +205,17 @@ local function map(value, items, reverse)
     end
     return result
 end
+local capacityLabel
 local function sync()
     syncing = true
+    if capacityLabel then
+        local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
+        capacityLabel:SetText(string.format("Summon limit: %d · Extra pulls: %d",maximum,extra))
+    end
     for id, control in pairs(controls) do
         local field = settings.fields[id]
         local value = settings.values[id]
+        if id=="pulls" then control:SetRange(1,field.max)end
         if field.catalog then
             local labels = {}
             control.ItemTooltips={}
@@ -262,6 +271,10 @@ for _, page in ipairs(Pages) do
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
         if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
+        if page.name=="Summon" and definition[1]=="Auto Summon" then
+            local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
+            capacityLabel=section:Label(string.format("Summon limit: %d · Extra pulls: %d",maximum,extra))
+        end
         local order = definition[4]
         if order then
             section:Label(order == "priority" and "Highest eligible activity controls movement." or "Highest ranked available card wins the vote.")
@@ -283,7 +296,7 @@ for _, page in ipairs(Pages) do
                     Min = field.min, Max = field.max, Finished = field.kind == "Textbox",
                     Tooltip = field.info }
                 if field.id=="bossReady" or field.id=="missionReady" then config.Tooltip="Wait until every equipped champion reaches the displayed enemy level." end
-                if field.id=="pulls" then config.Tooltip="Number of pulls per summon, subject to banner capacity." end
+                if field.id=="pulls" then config.Tooltip="Maximum follows your purchased summon capacity.";config.Decimals=1 end
                 if field.catalog then
                     config.Multi, config.Items, config.ItemTooltips = field.multi, {}, {}
                     for _, item in ipairs(catalogs[field.catalog]) do
@@ -301,6 +314,7 @@ for _, page in ipairs(Pages) do
                     if field.id == "farm" then applyFarmToggle(value) end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
+                    if field.id=="banner" then actions.refresh()end
                     if connected[field.id] then rewards:reset() end
                     if field.kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
                 end
@@ -462,6 +476,7 @@ end)
 state.status = function() return { running = state.running, active = state.active, error = state.error,
     rewards = rewards.message, claimed = rewards.claimed, failures = rewards.failures, gameActions=gameActions.message,controllers=controllers.message,webhook=webhook.message } end
 state.catalogs = function() return catalogs end
+state.summonCapacity=function()local maximum,extra=LiveGame.pullCapacity(settings.values.banner);local _,sliderMaximum=controls.pulls:GetRange();return {maximum=maximum,extraPulls=extra,sliderMaximum=sliderMaximum}end
 state.stats = function() return tracker:snapshot(os.clock()) end
 state.audit = function()
     local pending={}

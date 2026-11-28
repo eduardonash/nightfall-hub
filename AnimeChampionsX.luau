@@ -1673,6 +1673,13 @@ function Components.Slider(data)
 		if data.Callback then Library:SafeCall(data.Callback, value) end
 	end
 
+	function self:SetRange(minimum,maximum)
+		assert(type(minimum)=="number" and type(maximum)=="number" and maximum>=minimum,"Invalid slider range")
+		minV,maxV=minimum,maximum
+		self:Set(self.Value)
+	end
+	function self:GetRange()return minV,maxV end
+
 	-- typed input: parse the first number from the text on commit (ignores the
 	-- suffix), else revert to the current value
 	maid:GiveTask(valueText.FocusLost:Connect(function()
@@ -4454,13 +4461,13 @@ return {
 	{ name = "Summon", sections = {
 		{ "Auto Summon", 1, {
 			select("banner", "Banner", "banners"), select("booster", "Luck Booster", "boosters"),
-			slider("pulls", "Pulls Per Summon", 1, 10, 10, "The demo banner supports 1, 5, or 10 pulls."), toggle("summon", "Auto Summon"),
+			slider("pulls", "Pulls Per Summon", 1, 10, 10, "Maximum follows your purchased summon capacity."), toggle("summon", "Auto Summon"),
 		} },
 		{ "Options", 2, { toggle("unlockBanners", "Auto Unlock Banners") } },
 	} },
 	{ name = "Quests", sections = {
 		{ "Quests", 1, { toggle("accept", "Auto Accept Quests", true), toggle("claim", "Auto Claim Quests", true), toggle("questTasks", "Do Quest Tasks") } },
-		{ "Rewards", 2, { toggle("daily", "Auto Daily Bonus", true), toggle("milestones", "Auto Milestones", true),
+		{ "Rewards", 2, { toggle("daily", "Auto Daily Bonus", true), toggle("milestones", "Auto Milestones", true), toggle("discoveries", "Auto Index Rewards", true),
 			toggle("pass", "Auto Champion Pass", true), toggle("freeRewards", "Auto Claim Free Rewards", true) } },
 	} },
 	{ name = "Gamemodes", sections = {
@@ -4733,6 +4740,7 @@ local SeasonPass = require(ReplicatedStorage.Client.services.ClientSeasonPassSer
 local ChampionRanking = require(ReplicatedStorage.Shared.ChampionRanking)
 local UIGlobals = require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local Network = require(ReplicatedStorage.Network)
+local IndexRewards=require(ReplicatedStorage.Client.services.ClientIndexRewards)
 local Rewards = {}
 
 function Rewards.new(state, settings)
@@ -4772,6 +4780,19 @@ function Rewards.new(state, settings)
                 return Network.ClaimDailyBonus:InvokeServer()
             end)
             if action then return action end
+        end
+        if settings.values.discoveries then
+            local index=Fusion.peek(IndexRewards)
+            if index and index.count>0 then
+                local keys=table.clone(index.discoveries.ids)
+                for _,tier in ipairs(index.tiers)do table.insert(keys,tostring(tier.trackId).."/"..tostring(tier.tier))end
+                table.sort(keys)
+                local action=operation("index/"..table.concat(keys,","),"discoveries","Claim index rewards",function()
+                    if Fusion.peek(IndexRewards).count<=0 then return true end
+                    return Network.ClaimAllDiscoveries:InvokeServer()
+                end)
+                if action then return action end
+            end
         end
         local milestoneContext = { stats = read("Stats"), discoveredCharacters = read("DiscoveredCharacters"), claimedMilestones = read("ClaimedMilestones") }
         for _, tier in ipairs(MilestoneLogic.allReadyTiers(milestoneContext)) do
@@ -4931,6 +4952,13 @@ local Globals=require(R.Client.services.ClientUIService.UIGlobals)
 local Game = {}
 function Game.read(key) return Data[key] and Fusion.peek(Data[key]) end
 function Game.world() return Players.LocalPlayer:GetAttribute("OverworldWorldId") end
+function Game.pullCapacity(id)
+    local extra=Game.read("ExtraPulls") or 0
+    if Banners[id] then return BannerRules.maxPulls(Banners[id],extra),extra end
+    local maximum=1
+    for _,bannerId in ipairs(BannerRules.orderedIds())do maximum=math.max(maximum,BannerRules.maxPulls(Banners[bannerId],extra))end
+    return maximum,extra
+end
 local function bannerContext()
     return { unlocked = Game.read("UnlockedBanners"), cleared = Game.read("ClearedBosses"), tutorialStep = Game.read("TutorialStep") }
 end
@@ -4990,7 +5018,8 @@ function Game.catalogs(preferences)
         add(result.champions,uid,label)
         if slot or preferences and preferences.equippedOnly==false then add(result.feedChampions,uid,label) end
     end
-    for _, id in ipairs(require(R.Config.RarityConfig).ORDER) do add(result.rarities,id,id) end
+    local Rarities=require(R.Config.RarityConfig)
+    for _, id in ipairs(Rarities.ORDER) do add(result.rarities,id,Rarities.getDisplayName(id)) end
     for _, id in ipairs(Traits.ids()) do add(result.traits,id,Traits.get(id).displayName) end
     for _, id in ipairs(Traits.slotIds()) do add(result.slots,id,tostring(id)) end
     for id in pairs(Bosses.getAll()) do add(result.bosses,id,Bosses.getName(id)) end
@@ -5034,9 +5063,9 @@ function Game.new(state,settings)
         if not BannerRules.isUnlocked(id,bannerContext()) then return nil,"Selected banner is locked" end
         if not BannerRules.isOpen(banner,workspace:GetServerTimeNow()) then return nil,"Banner closed" end
         if BannerService.IsPulling() then return nil,"Waiting for current summon" end
-        if not BannerRules.isPullCount(banner,v.pulls,0) then return nil,"Unsupported pull quantity" end
+        if not BannerRules.isPullCount(banner,v.pulls,Game.read("ExtraPulls") or 0) then return nil,"Pull quantity exceeds your current capacity" end
         if Storage.room(Game.read("Champions") or {},Game.read("ChampionStorageCapacity"))<v.pulls then return nil,"Champion storage full" end
-        local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true)*v.pulls
+        local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true,v.pulls)
         if (items[banner.pullCurrency] or 0)<price then return nil,"Not enough " .. banner.pullCurrency end
         local booster=v.booster~="" and v.booster~="none" and v.booster or nil
         if booster and (items[booster] or 0)<1 then return nil,"Selected booster is unavailable" end
@@ -5120,6 +5149,7 @@ local QuestLogic=require(R.Shared.QuestLogic)
 local QuestContext=require(R.Client.services.ClientQuestContext)
 local Items=require(R.Shared.ItemDefs)
 local Progression = {}
+local Lineup=bundled.LiveLineup()
 local function read(key) return Fusion.peek(Data[key]) end
 local function request(remote, ...)
     local result = remote:InvokeServer(...)
@@ -5144,10 +5174,10 @@ function Progression.plan(v)
                             for uid,champion in pairs(champions) do
                                 local definition=Characters.get(champion.id)
                                 if not isEquipped(uid) and (not objective.element or definition.element==objective.element) and (not objective.shiny or champion.shiny) then
-                                    local team=table.clone(equipped)
-                                    if #team>=(read("EquipSlots") or 1) then table.remove(team) end
-                                    table.insert(team,uid)
-                                    return {flag="questTasks",label="Equip quest champion",run=function() Network.SetEquippedChampions:FireServer(team); return true end}
+                                    local team=Lineup.forQuest(champions,equipped,uid,read("EquipSlots") or 1,Rules)
+                                    if team then
+                                        return {flag="questTasks",label="Equip quest champion",run=function() Network.SetEquippedChampions:FireServer(team); return true end}
+                                    end
                                 end
                             end
                         end
@@ -5925,6 +5955,23 @@ end
 return Model
 
 end
+bundled.LiveLineup = function()
+local Lineup={}
+function Lineup.forQuest(champions,equipped,candidate,slots,rules)
+    local team=table.clone(equipped)
+    if #team>=slots then table.remove(team)end
+    table.insert(team,candidate)
+    if not rules.teamBlock(champions,team) then return team end
+    local preferred={candidate}
+    for _,uid in ipairs(equipped)do if uid~=candidate then table.insert(preferred,uid)end end
+    team=rules.legalLineup(champions,preferred)
+    while #team>slots do table.remove(team)end
+    if table.find(team,candidate) and not rules.teamBlock(champions,team) then return team end
+    return nil
+end
+return Lineup
+
+end
 -- Bundled by build-live.ps1. Auto Farm directly controls execution.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -5993,7 +6040,7 @@ local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobal
 local fusion=require(ReplicatedStorage.Packages.Fusion)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.1.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6048,6 +6095,9 @@ end
 local syncing = true
 local function refresh()
     for name, items in pairs(LiveGame.catalogs(settings.values)) do catalogs[name]=items end
+    local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
+    settings.fields.pulls.max=maximum
+    catalogs.summonCapacity={{id=tostring(maximum),label=tostring(extra)}}
     catalogs.targetingModes=Targeting.modes
     catalogs.enemyCategories=Targeting.categories
     local seen, list = {}, {}
@@ -6129,11 +6179,17 @@ local function map(value, items, reverse)
     end
     return result
 end
+local capacityLabel
 local function sync()
     syncing = true
+    if capacityLabel then
+        local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
+        capacityLabel:SetText(string.format("Summon limit: %d · Extra pulls: %d",maximum,extra))
+    end
     for id, control in pairs(controls) do
         local field = settings.fields[id]
         local value = settings.values[id]
+        if id=="pulls" then control:SetRange(1,field.max)end
         if field.catalog then
             local labels = {}
             control.ItemTooltips={}
@@ -6189,6 +6245,10 @@ for _, page in ipairs(Pages) do
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
         if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
+        if page.name=="Summon" and definition[1]=="Auto Summon" then
+            local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
+            capacityLabel=section:Label(string.format("Summon limit: %d · Extra pulls: %d",maximum,extra))
+        end
         local order = definition[4]
         if order then
             section:Label(order == "priority" and "Highest eligible activity controls movement." or "Highest ranked available card wins the vote.")
@@ -6210,7 +6270,7 @@ for _, page in ipairs(Pages) do
                     Min = field.min, Max = field.max, Finished = field.kind == "Textbox",
                     Tooltip = field.info }
                 if field.id=="bossReady" or field.id=="missionReady" then config.Tooltip="Wait until every equipped champion reaches the displayed enemy level." end
-                if field.id=="pulls" then config.Tooltip="Number of pulls per summon, subject to banner capacity." end
+                if field.id=="pulls" then config.Tooltip="Maximum follows your purchased summon capacity.";config.Decimals=1 end
                 if field.catalog then
                     config.Multi, config.Items, config.ItemTooltips = field.multi, {}, {}
                     for _, item in ipairs(catalogs[field.catalog]) do
@@ -6228,6 +6288,7 @@ for _, page in ipairs(Pages) do
                     if field.id == "farm" then applyFarmToggle(value) end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
+                    if field.id=="banner" then actions.refresh()end
                     if connected[field.id] then rewards:reset() end
                     if field.kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
                 end
@@ -6389,6 +6450,7 @@ end)
 state.status = function() return { running = state.running, active = state.active, error = state.error,
     rewards = rewards.message, claimed = rewards.claimed, failures = rewards.failures, gameActions=gameActions.message,controllers=controllers.message,webhook=webhook.message } end
 state.catalogs = function() return catalogs end
+state.summonCapacity=function()local maximum,extra=LiveGame.pullCapacity(settings.values.banner);local _,sliderMaximum=controls.pulls:GetRange();return {maximum=maximum,extraPulls=extra,sliderMaximum=sliderMaximum}end
 state.stats = function() return tracker:snapshot(os.clock()) end
 state.audit = function()
     local pending={}

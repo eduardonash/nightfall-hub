@@ -64,13 +64,13 @@ return {
 	{ name = "Summon", sections = {
 		{ "Auto Summon", 1, {
 			select("banner", "Banner", "banners"), select("booster", "Luck Booster", "boosters"),
-			slider("pulls", "Pulls Per Summon", 1, 10, 10, "The demo banner supports 1, 5, or 10 pulls."), toggle("summon", "Auto Summon"),
+			slider("pulls", "Pulls Per Summon", 1, 10, 10, "Maximum follows your purchased summon capacity."), toggle("summon", "Auto Summon"),
 		} },
 		{ "Options", 2, { toggle("unlockBanners", "Auto Unlock Banners") } },
 	} },
 	{ name = "Quests", sections = {
 		{ "Quests", 1, { toggle("accept", "Auto Accept Quests", true), toggle("claim", "Auto Claim Quests", true), toggle("questTasks", "Do Quest Tasks") } },
-		{ "Rewards", 2, { toggle("daily", "Auto Daily Bonus", true), toggle("milestones", "Auto Milestones", true),
+		{ "Rewards", 2, { toggle("daily", "Auto Daily Bonus", true), toggle("milestones", "Auto Milestones", true), toggle("discoveries", "Auto Index Rewards", true),
 			toggle("pass", "Auto Champion Pass", true), toggle("freeRewards", "Auto Claim Free Rewards", true) } },
 	} },
 	{ name = "Gamemodes", sections = {

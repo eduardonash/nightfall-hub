@@ -24,6 +24,13 @@ local Globals=require(R.Client.services.ClientUIService.UIGlobals)
 local Game = {}
 function Game.read(key) return Data[key] and Fusion.peek(Data[key]) end
 function Game.world() return Players.LocalPlayer:GetAttribute("OverworldWorldId") end
+function Game.pullCapacity(id)
+    local extra=Game.read("ExtraPulls") or 0
+    if Banners[id] then return BannerRules.maxPulls(Banners[id],extra),extra end
+    local maximum=1
+    for _,bannerId in ipairs(BannerRules.orderedIds())do maximum=math.max(maximum,BannerRules.maxPulls(Banners[bannerId],extra))end
+    return maximum,extra
+end
 local function bannerContext()
     return { unlocked = Game.read("UnlockedBanners"), cleared = Game.read("ClearedBosses"), tutorialStep = Game.read("TutorialStep") }
 end
@@ -83,7 +90,8 @@ function Game.catalogs(preferences)
         add(result.champions,uid,label)
         if slot or preferences and preferences.equippedOnly==false then add(result.feedChampions,uid,label) end
     end
-    for _, id in ipairs(require(R.Config.RarityConfig).ORDER) do add(result.rarities,id,id) end
+    local Rarities=require(R.Config.RarityConfig)
+    for _, id in ipairs(Rarities.ORDER) do add(result.rarities,id,Rarities.getDisplayName(id)) end
     for _, id in ipairs(Traits.ids()) do add(result.traits,id,Traits.get(id).displayName) end
     for _, id in ipairs(Traits.slotIds()) do add(result.slots,id,tostring(id)) end
     for id in pairs(Bosses.getAll()) do add(result.bosses,id,Bosses.getName(id)) end
@@ -127,9 +135,9 @@ function Game.new(state,settings)
         if not BannerRules.isUnlocked(id,bannerContext()) then return nil,"Selected banner is locked" end
         if not BannerRules.isOpen(banner,workspace:GetServerTimeNow()) then return nil,"Banner closed" end
         if BannerService.IsPulling() then return nil,"Waiting for current summon" end
-        if not BannerRules.isPullCount(banner,v.pulls,0) then return nil,"Unsupported pull quantity" end
+        if not BannerRules.isPullCount(banner,v.pulls,Game.read("ExtraPulls") or 0) then return nil,"Pull quantity exceeds your current capacity" end
         if Storage.room(Game.read("Champions") or {},Game.read("ChampionStorageCapacity"))<v.pulls then return nil,"Champion storage full" end
-        local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true)*v.pulls
+        local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true,v.pulls)
         if (items[banner.pullCurrency] or 0)<price then return nil,"Not enough " .. banner.pullCurrency end
         local booster=v.booster~="" and v.booster~="none" and v.booster or nil
         if booster and (items[booster] or 0)<1 then return nil,"Selected booster is unavailable" end
