@@ -1,0 +1,3 @@
+*.local.luau
+*.log
+.env*

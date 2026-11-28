@@ -1,0 +1,84 @@
+local Players=game:GetService("Players")
+local R=game:GetService("ReplicatedStorage")
+local F=require(R.Packages.Fusion)
+local C=require(R.Shared.Components)
+local world=require(R.Shared.ecs.world)
+local Packs=require(R.Shared.combat.Packs)
+local Network=require(R.Network)
+local Controller={}
+function Controller.new(state,settings,Progression,Loot,Runs,emit)
+    local self={busy=false,message="Ready",nextAt=0,completed={},failures={},connections={}}
+    self.runs=Runs.new(state,settings,emit)
+    function self:destroy() self.runs:destroy() end
+    function self:collectDrops() Loot.magnet(settings.values) end
+    function self:teamHealth()
+        local playerEntity
+        for id,player in world:query(C.Player) do if player==Players.LocalPlayer then playerEntity=id; break end end
+        local pack=playerEntity and Packs.ownedPack(playerEntity)
+        if not pack then return 0 end
+        local health,maximum=0,0
+        for _,member in ipairs(Packs.members(pack)) do
+            health+=world:get(member,C.CurrentHealth) or 0
+            maximum+=world:get(member,C.MaxHealth) or 0
+        end
+        return maximum>0 and health/maximum*100 or 0
+    end
+    function self:reset()
+        table.clear(self.failures)
+        self.nextAt=0
+    end
+    function self:tick(now,maximumRank)
+        if state.destroyed or self.busy or now<self.nextAt then return end
+        local values=settings.values
+        local plans=Loot.plans(values)
+        local run=self.runs:plan()
+        if run then table.insert(plans,run) end
+        local progression,reason=Progression.plan(values)
+        if progression then progression.activity="Champions"; table.insert(plans,progression) end
+        table.sort(plans,function(a,b)
+            return (table.find(values.priority,a.activity) or 99)<(table.find(values.priority,b.activity) or 99)
+        end)
+        local selected
+        for _,plan in ipairs(plans) do
+            local record=self.failures[plan.key or plan.label]
+            local rank=table.find(values.priority,plan.activity) or 99
+            local allowed=plan.activity=="Champions" or rank<=(maximumRank or math.huge)
+            if allowed and not (plan.key and self.completed[plan.key]) and not (record and (record.attempts>=3 or now<record.retryAt)) then selected=plan; break end
+        end
+        if not selected then self.message=self.runs.message or reason or "No eligible actions"; self.nextAt=now+1; return end
+        self.busy=true
+        self.message=selected.label
+        self.startedAt=now
+        task.spawn(function()
+            local ok,success,message=pcall(function()
+                if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
+                if selected.position then
+                    local character=Players.LocalPlayer.Character
+                    if not character then return false,"Waiting for character" end
+                    Network.RetreatUnits:FireServer()
+                    local destination=selected.position+Vector3.new(0,3,5)
+                    character:PivotTo(CFrame.lookAt(destination,selected.position))
+                    task.wait(0.3)
+                end
+                if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
+                return selected.run()
+            end)
+            if state.destroyed then return end
+            self.busy=false
+            self.nextAt=os.clock()+(ok and success and 2 or 5)
+            if ok and success then
+                if selected.key then self.completed[selected.key]=true end
+                self.message=selected.label.." · completed"
+            else
+                local key=selected.key or selected.label
+                local record=self.failures[key] or {attempts=0}
+                record.attempts+=1
+                record.retryAt=self.nextAt
+                self.failures[key]=record
+                self.message=selected.label.." · "..tostring(ok and message or success)
+            end
+        end)
+    end
+    return self
+end
+return Controller

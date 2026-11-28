@@ -1,0 +1,130 @@
+local R=game:GetService("ReplicatedStorage")
+local Players=game:GetService("Players")
+local Http=game:GetService("HttpService")
+local F=require(R.Packages.Fusion)
+local Data=require(R.Client.services.ClientDataService).Fusion
+local Context=require(R.Client.services.ClientQuestContext)
+local Globals=require(R.Client.services.ClientUIService.UIGlobals)
+local Lobby=require(R.Client.services.ClientLobbyService)
+local Results=require(R.Client.services.ClientMatchResultsService)
+local Offers=require(R.Client.services.ClientRaidOfferService)
+local Transition=require(R.Client.services.ClientTeleportTransitionService)
+local Missions=require(R.Config.Missions)
+local Party=require(R.Shared.PartyRules)
+local Bosses=require(R.Config.Bosses)
+local Overworld=require(R.Config.OverworldMode)
+local Repairs=require(R.Config.Repairs)
+local Level=require(R.Config.LevelConfig)
+local Raid=require(R.Config.RaidRun)
+local Network=require(R.Network)
+local Localize=require(R.Packages.Localize)
+local Runs={}
+function Runs.new(state,settings,emit)
+    local self={snapshot=nil,vote=nil,scene=false,connections={},seen={},message="Ready"}
+    local function connect(signal,callback) table.insert(self.connections,signal:Connect(callback)) end
+    connect(Network.MatchResults_Snapshot.OnClientEvent,function(value)
+        self.snapshot=value
+        if value and value.status~="ongoing" and not self.seen[value.runId] then
+            self.seen[value.runId]=true
+            self.finishedAt=os.clock()
+            emit("run",value)
+        end
+    end)
+    connect(Network.MatchResults_VoteState.OnClientEvent,function(value) self.vote=value end)
+    connect(Network.StageScene_Talk.OnClientEvent,function() self.scene=true end)
+    connect(Network.Gamemode_RunReset.OnClientEvent,function() self.snapshot=nil; self.vote=nil; self.scene=false end)
+    function self:destroy() for _,connection in ipairs(self.connections) do connection:Disconnect() end end
+    local function ready(level)
+        local champions=F.peek(Data.Champions) or {}
+        local equipped=F.peek(Data.EquippedChampions) or {}
+        if #equipped==0 then return false end
+        for _,uid in ipairs(equipped) do
+            if not champions[uid] or Level.resolve(champions[uid]).level<level then return false end
+        end
+        return true
+    end
+    function self:plan()
+        local v=settings.values
+        local mode=F.peek(Globals.GamemodeId)
+        local context=F.peek(Context)
+        if mode~="overworld" then
+            if v.skipScenes and self.scene and F.peek(Globals.SceneHold) then
+                return {activity="Missions",flag="skipScenes",label="Continue story scene",run=function() Network.StageScene_Continue:FireServer(); return true end}
+            end
+            if v.leaveJoined and self.snapshot and #self.snapshot.participantUserIds>1 and F.peek(Results.CanLeaveMatch) then
+                return {activity="Missions",flag="leaveJoined",label="Leave joined run",run=function()
+                    return Transition.Depart({kind="leave",send=function(ticket) Network.MatchResults_LeaveRun:FireServer(ticket) end})
+                end}
+            end
+            if v.vote and self.snapshot and self.snapshot.status~="ongoing" and os.clock()-(self.finishedAt or os.clock())>=v.voteDelay then
+                local action=mode=="raid" and v.afterRaid or v.afterMission
+                local choice=({world="lobby",retry="retry",next="next"})[action]
+                local key="vote/" .. self.snapshot.runId
+                if choice and not self.seen[key] then
+                    return {activity=mode=="raid" and "Raid" or "Missions",flag="vote",label="Vote after run",key=key,run=function() Results.SetVote(choice); self.seen[key]=true; return true end}
+                end
+            end
+            local raw=F.peek(Globals.RaidIntermission)
+            if mode=="raid" and v.vote and raw and raw~="" then
+                local ok,intermission=pcall(Http.JSONDecode,Http,raw)
+                if ok and intermission then
+                    local key="cards/"..tostring(intermission.startedAt)
+                    if not self.seen[key] then
+                        local selected,rank=nil,math.huge
+                        for _,id in ipairs(intermission.cards) do
+                            local position=table.find(v.cards,id) or #v.cards+1
+                            if position<rank then selected,rank=id,position end
+                        end
+                        if selected then return {activity="Raid",flag="vote",label="Vote raid card",key=key,run=function()
+                            Network.Raid_VoteCard:FireServer(selected)
+                            Network.Raid_ReadyNextStage:FireServer()
+                            self.seen[key]=true
+                            return true
+                        end} end
+                    end
+                end
+            end
+            return nil
+        end
+        local lobby=F.peek(Lobby.CurrentLobby)
+        if lobby and (v.missions or v.raids) then
+            if v.leaveJoined and #lobby.memberUserIds>1 then
+                return {activity="Missions",flag="leaveJoined",label="Leave joined lobby",run=function() Lobby.Leave(); return true end}
+            end
+            if lobby.state=="selecting" and not self.readyFor then
+                local readyStatus=F.peek(Lobby.ReadyStatus)
+                if readyStatus.why_not then self.message=tostring(readyStatus.why_not); return nil end
+                return {activity=lobby.gamemodeId=="raid" and "Raid" or "Missions",flag=lobby.gamemodeId=="raid" and "raids" or "missions",label="Ready for run",run=function() Lobby.ToggleReady(); self.readyFor=true; return true end}
+            end
+            return nil
+        end
+        self.readyFor=nil
+        for _,activity in ipairs(v.priority) do
+            if activity=="Missions" and v.missions then
+                for _,mission in ipairs(Missions.getAll()) do
+                    local standing=Party.missionStanding(mission.id,{clearedBosses=F.peek(Data.ClearedBosses),quests=context})
+                    if standing=="own" and (not v.missionReady or ready(mission.level)) then
+                        return {activity="Missions",flag="missions",label="Enter "..mission.title,run=function() Lobby.OpenMission(mission.id); return true end}
+                    end
+                end
+                self.message="No eligible mission, or team levels below mission level"
+            elseif activity=="Raid" and v.raids then
+                local plan,reason=Party.chooseChallenge(v.raidChoice,v.raidTier,context,F.peek(Offers.Standing),F.peek(Offers.OfferedPairs))
+                if plan then return {activity="Raid",flag="raids",label="Select raid",run=function() Lobby.SetChosenChallenge(v.raidChoice,v.raidTier); return true end} end
+                self.message=type(reason)=="table" and Localize.PlayerText.show(reason) or reason
+            elseif activity=="World Boss" and v.boss then
+                local cleared=F.peek(Data.ClearedBosses) or {}
+                local id=v.bossRepeat and v.bossChoice or Players.LocalPlayer:GetAttribute(Overworld.CurrentWorldAttribute)
+                local boss=Bosses.get(id)
+                local repair=Repairs.forBossGate(id)
+                if boss and (not cleared[id] or v.bossRepeat) and repair and (F.peek(Data.Repaired) or {})[repair.id] and (not v.bossReady or ready(boss.level)) then
+                    return {activity="World Boss",flag="boss",label="Enter world boss",run=function() return Network.ChallengeBoss:InvokeServer(id) end}
+                end
+                self.message="Boss gate locked, boss cleared, or team levels below boss level"
+            end
+        end
+        return nil
+    end
+    return self
+end
+return Runs

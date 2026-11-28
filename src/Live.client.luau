@@ -1,0 +1,530 @@
+-- Bundled by build-live.ps1. Auto Farm directly controls execution.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local environment = getgenv()
+if environment.AnimeChampionsDashboard and environment.AnimeChampionsDashboard.unload then environment.AnimeChampionsDashboard.unload() end
+assert(game.PlaceId == 78266264678775, "This build targets Anime Champions X overworld")
+local ui = bundled.VibeUI()
+local Pages = bundled.Pages()
+local Targeting=bundled.LiveTargeting()
+for _,page in ipairs(Pages) do
+    if page.name=="Farm" then
+        for _,section in ipairs(page.sections) do
+            if section[1]=="Auto Farm" then
+                for index=#section[3],1,-1 do
+                    if section[3][index].id=="nearest" then table.remove(section[3],index) end
+                end
+                table.insert(section[3],3,{id="targetingMode",name="Targeting Mode",kind="Dropdown",catalog="targetingModes",default="nearest",info="Choose the next enemy group by remaining total HP, highest member level, or distance. Quest, priority and shiny preferences apply first. Finish the current target before switching."})
+                table.insert(section[3],4,{id="enemyCategory",name="Enemy Category",kind="Dropdown",catalog="enemyCategories",default="regular",info="Regular Only excludes objective objects, boss-class enemies and champion-rank or higher enemies. Applies to overworld farming. Required mission and raid enemies remain eligible."})
+                for _,field in ipairs(section[3]) do
+                    if field.id=="targets" then field.info="Optional filter. Leave empty to target every enemy type in the current world." end
+                end
+            end
+        end
+    end
+    if page.name=="Champions" then
+        for _,section in ipairs(page.sections) do
+            if section[1]=="Leveling" then
+                table.insert(section[3],1,{id="equippedOnly",name="Equipped Only",kind="Toggle",default=true,info="Limit the leveling list and feeding to equipped champions."})
+                for _,field in ipairs(section[3]) do if field.id=="levelChampions" then field.catalog="feedChampions" end end
+            end
+        end
+        table.insert(page.sections,{"Champion Details",1,{
+            {id="inspectChampion",name="Champion",kind="Dropdown",catalog="champions",default=""},
+            {id="inspect",name="Show Unit Details",kind="Button"},
+        }})
+    end
+    if page.name=="Webhook" then
+        table.insert(page.sections,{"Stats Tracker",1,{
+            {id="showTracker",name="Show Stats Panel",kind="Toggle",default=true},
+            {id="statsResources",name="Tracked Resources",kind="Dropdown",catalog="statsResources",multi=true,default={"gold","gems"},info="Balances and net inventory change per hour since the session started."},
+            {id="statsWebhook",name="Send Stats Reports",kind="Toggle",default=false},
+            {id="statsInterval",name="Report Interval",kind="Slider",min=60,max=3600,default=300,info="Seconds between Discord reports. Enable Webhook must also be on."},
+            {id="sendStats",name="Send Stats Now",kind="Button"},
+            {id="resetStats",name="Reset Session Stats",kind="Button"},
+        }})
+    end
+end
+local Settings = bundled.Settings()
+local OrderList = bundled.OrderList()
+local LiveGame = bundled.LiveGame()
+local player = Players.LocalPlayer
+local world = require(ReplicatedStorage.Shared.ecs.world)
+local components = require(ReplicatedStorage.Shared.Components)
+local packs = require(ReplicatedStorage.Shared.combat.Packs)
+local teams = require(ReplicatedStorage.Shared.utils.TeamUtils)
+local characterDefs=require(ReplicatedStorage.Shared.CharacterDefs)
+local replicator = require(ReplicatedStorage.Client.replicator)
+local focus = require(ReplicatedStorage.Client.HostileFocus)
+local network = require(ReplicatedStorage.Network)
+local abilities = require(ReplicatedStorage.Client.services.ClientChampionAbilityService)
+local roster=require(ReplicatedStorage.Client.services.ClientRosterService)
+local guard=bundled.LiveGuard().new()
+local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
+local fusion=require(ReplicatedStorage.Packages.Fusion)
+local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
+local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
+local state = { running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+environment.AnimeChampionsDashboard = state
+local settings = Settings.new(Pages)
+local gameActions = LiveGame.new(state, settings)
+local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","drops"}
+local catalogs, controls, orders = {}, {}, {}
+local enemySelections={}
+local target, targetSince
+for _, page in ipairs(Pages) do
+    for _, section in ipairs(page.sections) do
+        for _, field in ipairs(section[3]) do
+            if field.catalog then catalogs[field.catalog] = {} end
+        end
+    end
+end
+catalogs.afterRun = { { id = "world", label = "Back To World" } }
+local function enemies()
+    local result = {}
+    local entity
+    for id, value in world:query(components.Player) do
+        if value == player then entity = id break end
+    end
+    if not entity then return result end
+    for id, summary in pairs(packs.activeSummaries()) do
+        local member = summary.members[1]
+        local inInstance=fusion.peek(globals.GamemodeId)~="overworld"
+        local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==LiveGame.world()
+        if member and summary.centroid and inArea and teams.areEntitiesHostile(entity, member) then
+            local character = world:get(member, components.Character)
+            local health,level=0,0
+            local special=false
+            for _,activeMember in ipairs(summary.members) do
+                health+=math.max(0,world:get(activeMember,components.CurrentHealth) or 0)
+                level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
+                local memberCharacter=world:get(activeMember,components.Character)
+                if memberCharacter and Targeting.isSpecial(characterDefs.get(memberCharacter),characterDefs.ENEMY_RANK_LADDER.champion.powerRank,world:has(activeMember,components.OverworldBoss)) then special=true end
+            end
+            table.insert(result, {
+                id = id, position = summary.centroid,
+                character = tostring(character or id),
+                selectionId = enemySelections[tostring(character or id)],
+                label = world:get(member, components.DisplayName) or tostring(character or id),
+                boss=world:has(member,components.BossFight) or world:has(member,components.OverworldBoss),
+                special=special,
+                level = level,
+                health = health,
+                shiny = world:has(member, components.Shiny),
+            })
+        end
+    end
+    return result
+end
+local syncing = true
+local function refresh()
+    for name, items in pairs(LiveGame.catalogs(settings.values)) do catalogs[name]=items end
+    catalogs.targetingModes=Targeting.modes
+    catalogs.enemyCategories=Targeting.categories
+    local seen, list = {}, {}
+    local CharacterDefs = require(ReplicatedStorage.Shared.CharacterDefs)
+    local Overworld = require(ReplicatedStorage.Config.OverworldMode)
+    for _, id in ipairs(Overworld.getWorldEnemyIds(LiveGame.world())) do
+        seen[id]=true
+        table.insert(list,{id=id,label=CharacterDefs.get(id).displayName})
+    end
+    for _, enemy in ipairs(enemies()) do
+        if not seen[enemy.character] then
+            seen[enemy.character] = true
+            table.insert(list, { id = enemy.character, label = enemy.label })
+        end
+    end
+    catalogs.enemies = Targeting.groupEnemies(list)
+    enemySelections={}
+    for _,group in ipairs(catalogs.enemies) do
+        for _,alias in ipairs(group.aliases) do enemySelections[alias]=group.id end
+    end
+end
+refresh()
+local function cardIds()
+    local ids={} for _,item in ipairs(catalogs.cards) do table.insert(ids,item.id) end return ids
+end
+settings:restore({}, catalogs, cardIds())
+for _,id in ipairs(transactionFlags) do settings.values[id]=false end
+local rewards = bundled.LiveRewards().new(state, settings)
+local webhook = bundled.LiveWebhook().new(state,settings)
+local tracker=bundled.LiveStats().new(state,settings,bundled.LiveStatsModel(),webhook)
+local eventSequence=0
+local function emit(kind,data)
+    eventSequence+=1
+    webhook:enqueue(kind,data,kind.."/"..eventSequence)
+end
+local controllers=bundled.LiveController().new(state,settings,bundled.LiveProgression(),bundled.LiveLoot(),bundled.LiveRuns(),emit)
+gameActions.emit=emit
+ui.Config.Rounded = true
+ui.Config.Outlines = true
+ui.Config.NotificationSound = ""
+ui:SetTheme({ Background = Color3.fromRGB(18,20,23), ["Page Background"] = Color3.fromRGB(18,20,23),
+    Inline = Color3.fromRGB(29,31,35), Element = Color3.fromRGB(40,42,47),
+    Accent = Color3.fromRGB(255,143,24), Text = Color3.fromRGB(245,245,247),
+    Border = Color3.fromRGB(59,63,72), Outline = Color3.fromRGB(76,81,91) })
+local window = ui:Window({ Title = "Anime Champions X", Layout = "Top", Size = UDim2.fromOffset(750,720) })
+local function notify(message)
+    ui:Notification({ Title = "Anime Champions X", Description = message, Type = "warning" })
+end
+local function stop()
+    state.running = false
+    state.active = nil
+    settings.values.farm = false
+    if controls.farm then
+        local previous = syncing
+        syncing = true
+        controls.farm:Set(false)
+        syncing = previous
+    end
+    network.RetreatUnits:FireServer()
+end
+local function applyFarmToggle(value)
+    if value then
+        state.error = nil
+        state.attempts = 0
+        state.running = true
+    else
+        stop()
+    end
+end
+local function map(value, items, reverse)
+    local lookup = {}
+    for _, item in ipairs(items) do
+        if reverse then lookup[item.label] = item.id else lookup[item.id] = item.label end
+    end
+    if type(value) ~= "table" then return lookup[value] end
+    local result = {}
+    for _, selected in ipairs(value) do
+        if lookup[selected] then table.insert(result, lookup[selected]) end
+    end
+    return result
+end
+local function sync()
+    syncing = true
+    for id, control in pairs(controls) do
+        local field = settings.fields[id]
+        local value = settings.values[id]
+        if field.catalog then
+            local labels = {}
+            control.ItemTooltips={}
+            for _, item in ipairs(catalogs[field.catalog]) do
+                table.insert(labels, item.label)
+                control.ItemTooltips[item.label]=item.description or item.label
+            end
+            control:Refresh(labels)
+            value = map(value, catalogs[field.catalog])
+        end
+        control:Set(value)
+    end
+    local labels={}
+    for _,item in ipairs(catalogs.cards) do labels[item.id]=item.label end
+    for id, order in pairs(orders) do order:set(settings.values[id], id=="cards" and labels or {}) end
+    syncing = false
+end
+local connected = { summon=true, banner=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
+    repair=true, repairs=true, offers=true, buy=true, keepGold=true,
+    accept=true, claim=true, daily=true, milestones=true, pass=true, freeRewards=true, equip=true, questFirst=true,
+    farm=true, targets=true, preferred=true, shiny=true, maxLevel=true,
+    abilities=true, guardBreak=true, retreat=true, retreatBelow=true, returnAt=true }
+for id in pairs(settings.fields) do connected[id]=true end
+local actions = {
+    refresh = function() refresh(); settings:restore(settings.values, catalogs, cardIds()); sync() end,
+    travel = function() local ok,message=gameActions:travel(settings.values.world); if not ok then notify(message) end end,
+}
+actions.refreshTrait=actions.refresh
+actions.refreshFeed=actions.refresh
+actions.resetStats=function() tracker:reset() end
+actions.sendStats=function() tracker:send(true); notify(webhook.message) end
+actions.inspect=function()
+    local uid=settings.values.inspectChampion
+    local champion=(LiveGame.read("Champions") or {})[uid]
+    if not champion then notify("Select a champion first"); return end
+    local slot=table.find(LiveGame.read("EquippedChampions") or {},uid)
+    local name=require(ReplicatedStorage.Shared.CharacterDefs).get(champion.id).displayName
+    ui:Prompt({Title="Unit details",Default=name.."\nUnit ID "..uid.."\n"..(slot and "Equipped in slot "..slot or "Unequipped"),ConfirmText="Done"})
+end
+actions.testWebhook = function()
+    eventSequence+=1
+    webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
+    notify(webhook.message)
+end
+local farmTab, status, rewardStatus, webhookStatus
+local serviceLabels={}
+for _, page in ipairs(Pages) do
+    local tab = window:Tab({ Name = page.name, Columns = page.columns or 2 })
+    if page.name == "Farm" then farmTab = tab end
+    for _, definition in ipairs(page.sections) do
+        local section = tab:Section({ Name = definition[1], Side = definition[2] })
+        if page.name == "Farm" and definition[1] == "Auto Farm" then status = section:Label("Stopped") end
+        if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
+        if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
+        if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
+        local order = definition[4]
+        if order then
+            section:Label(order == "priority" and "Highest eligible activity controls movement." or "Highest ranked available card wins the vote.")
+            orders[order] = OrderList.new(section.Content, window.Maid, function(value) settings.values[order] = value end)
+            local labels={} for _,item in ipairs(catalogs.cards) do labels[item.id]=item.label end
+            orders[order]:set(settings.values[order],order=="cards" and labels or {})
+        end
+        for _, field in ipairs(definition[3]) do
+            if field.kind == "Button" then
+                section:Button():Add(field.id == "testWebhook" and "Send" or field.name, function()
+                    if actions[field.id] then actions[field.id]() end
+                end)
+            elseif field.kind == "WebhookAddress" then
+                section:Textbox({ Name = field.name, Flag = "live.webhookAddress", Default = "",
+                    Finished = true, Callback = function(value) webhook:setAddress(value) end })
+                section:Label("URL stays in this client session. Client code can access it.")
+            else
+                local config = { Name = field.name, Flag = "live." .. field.id, Default = settings.values[field.id],
+                    Min = field.min, Max = field.max, Finished = field.kind == "Textbox",
+                    Tooltip = field.info }
+                if field.id=="bossReady" or field.id=="missionReady" then config.Tooltip="Wait until every equipped champion reaches the displayed enemy level." end
+                if field.id=="pulls" then config.Tooltip="Number of pulls per summon, subject to banner capacity." end
+                if field.catalog then
+                    config.Multi, config.Items, config.ItemTooltips = field.multi, {}, {}
+                    for _, item in ipairs(catalogs[field.catalog]) do
+                        table.insert(config.Items, item.label)
+                        config.ItemTooltips[item.label]=item.description or item.label
+                    end
+                    config.Default = map(config.Default, catalogs[field.catalog])
+                    if field.id=="statsResources" then config.Search=true end
+                end
+                config.Callback = function(value)
+                    if syncing or state.destroyed then return end
+                    if field.catalog then value = map(value, catalogs[field.catalog], true) end
+                    local ok, message = settings:set(field.id, value, catalogs)
+                    if not ok then notify(message); sync(); return end
+                    if field.id == "farm" then applyFarmToggle(value) end
+                    if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
+                    if field.id=="equippedOnly" then actions.refresh() end
+                    if connected[field.id] then rewards:reset() end
+                    if field.kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
+                end
+                controls[field.id] = section[field.kind](section, config)
+            end
+        end
+    end
+end
+local heartbeat
+local unloadUI = ui.Unload
+function state.unload()
+    if state.destroyed then return end
+    stop()
+    state.destroyed = true
+    if heartbeat then heartbeat:Disconnect() end
+    controllers:destroy()
+    tracker:destroy()
+    unloadUI(ui)
+    if environment.AnimeChampionsDashboard == state then environment.AnimeChampionsDashboard = nil end
+end
+local profiles = farmTab:Section({ Name = "Preferences", Side = 2 })
+profiles:Button():Add("Unload", function() task.defer(state.unload) end)
+profiles:Button():Add("Export JSON", function()
+    ui:Prompt({ Title = "Copy preferences", Default = HttpService:JSONEncode(settings.values), ConfirmText = "Done" })
+end)
+profiles:Button():Add("Import JSON", function()
+    ui:Prompt({ Title = "Paste preferences", Confirm = function(raw)
+        local ok, value = pcall(HttpService.JSONDecode, HttpService, raw)
+        if not ok or type(value) ~= "table" then notify("Enter a JSON object"); return end
+        stop(); settings:restore(value, catalogs, cardIds()); settings.values.farm = false
+        for _,id in ipairs(transactionFlags) do settings.values[id]=false end
+        sync()
+    end })
+end)
+local retreating = false
+local lastOrder, nextTick, cooldown = 0, 0, 0
+local lastCatalogCheck=0
+local catalogSignature=""
+local function castAbilities(now)
+    local values=settings.values
+    if not values.abilities then return end
+    local engaged=focus.resolve()
+    for pack in pairs(engaged and engaged.packSet or {}) do
+        if not values.guardBreak or guard:canUse(pack,now) then
+            for slot,uid in ipairs(fusion.peek(roster.ActiveRoster) or {}) do
+                if abilities.IsReady(uid) then abilities.ActivateBySlotIndex(slot) end
+            end
+            return
+        end
+    end
+end
+local function tick(now)
+    if syncing then return end
+    controllers:collectDrops()
+    webhookStatus:SetText(webhook.message)
+    if fusion.peek(transition.Active) then status:SetText("Waiting for instance transition"); return end
+    castAbilities(now)
+    if now-lastCatalogCheck>=3 then
+        lastCatalogCheck=now
+        refresh()
+        local signature=HttpService:JSONEncode(catalogs)
+        if signature~=catalogSignature then
+            catalogSignature=signature
+            settings:restore(settings.values,catalogs,cardIds())
+            sync()
+            target=nil
+        end
+    end
+    if not gameActions.busy and not controllers.busy then rewards:tick(now) end
+    rewardStatus:SetText(rewards.message)
+    if rewards.moving then status:SetText(rewards.message); return end
+    local maximumRank=math.huge
+    if state.running and fusion.peek(globals.GamemodeId)=="overworld" then
+        for _,enemy in ipairs(enemies()) do
+            if Targeting.allowed(enemy,settings.values) then maximumRank=table.find(settings.values.priority,"Auto Farm") or 99; break end
+        end
+    end
+    local controllerRank=maximumRank
+    if settings.values.summon then
+        local summon=gameActions:summonPlan(settings.values,LiveGame.read("Items") or {})
+        if summon then controllerRank=math.min(controllerRank,(table.find(settings.values.priority,"Auto Summon") or 99)-0.5) end
+    end
+    if not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
+    if controllers.busy then status:SetText(controllers.message); return end
+    if not rewards.busy then gameActions:tick(now,maximumRank) end
+    for _,label in ipairs(serviceLabels) do label:SetText(gameActions.message) end
+    if gameActions.busy then status:SetText(gameActions.message); return end
+    if not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
+    local values = settings.values
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not root or humanoid.Health <= 0 then
+        state.active = nil; target = nil; status:SetText("Waiting for respawn"); return
+    end
+    if values.retreat then
+        local health = controllers:teamHealth()
+        if health <= values.retreatBelow and not retreating then network.RetreatUnits:FireServer(); retreating = true end
+        if retreating and health < values.returnAt then status:SetText("Waiting for health recovery"); return end
+        retreating = false
+    end
+    local candidates = {}
+    local questTargets = values.questFirst and rewards:questTargets() or {}
+    local instanceCombat=fusion.peek(globals.GamemodeId)~="overworld" and (values.missions or values.raids or values.boss)
+    for _, enemy in ipairs(enemies()) do
+        enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
+        if (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
+            enemy.distance = (enemy.position - root.Position).Magnitude
+            if enemy.distance < 1000 then table.insert(candidates, enemy) end
+        end
+    end
+    table.sort(candidates, function(a,b)
+        return Targeting.less(a,b,values,fusion.peek(globals.GamemodeId)=="raid")
+    end)
+    local enemy
+    for _, candidate in ipairs(candidates) do if candidate.id == target then enemy = candidate break end end
+    enemy = enemy or candidates[1]
+    if not enemy then state.active = nil; target = nil; status:SetText("No eligible enemies within 1000 studs. Check enemy category, selected types and level cap."); return end
+    if enemy.id ~= target then target, targetSince = enemy.id, now end
+    if now - targetSince > 90 then
+        target = nil; network.RetreatUnits:FireServer(); cooldown = now + 5
+        state.error = "Target timed out. Retrying in 5 seconds"; return
+    end
+    state.active = "Auto Farm"
+    status:SetText("Auto Farm · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
+    if enemy.distance > 12 then
+        local destination = enemy.position + Vector3.new(0, 3, 8)
+        character:PivotTo(CFrame.lookAt(destination, enemy.position))
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        enemy.distance = (enemy.position - root.Position).Magnitude
+    end
+    local engaged = focus.resolve()
+    if enemy.distance <= range and not (engaged and engaged.packSet[enemy.id]) and now - lastOrder >= 2 then
+        local serverId = replicator:get_server_entity(enemy.id)
+        if serverId then network.EngagePack:FireServer(serverId); lastOrder = now end
+    end
+end
+syncing = false
+heartbeat = RunService.Heartbeat:Connect(function()
+    local now = os.clock()
+    if not state.destroyed then guard:update(now) end
+    if now < nextTick or state.destroyed then return end
+    nextTick = now + 0.4
+    local ok, message = xpcall(function()
+        tracker:tick(now)
+        webhook:tick(now)
+        if now < cooldown then status:SetText(state.error or "Retry cooldown"); return end
+        tick(now)
+    end, debug.traceback)
+    if ok then state.attempts = 0 else
+        state.attempts += 1
+        state.error = tostring(message)
+        cooldown = now + math.min(15, 2 ^ state.attempts)
+        status:SetText("Error · " .. state.error)
+        if state.attempts >= 3 then stop(); notify(state.error) end
+    end
+end)
+state.status = function() return { running = state.running, active = state.active, error = state.error,
+    rewards = rewards.message, claimed = rewards.claimed, failures = rewards.failures, gameActions=gameActions.message,controllers=controllers.message,webhook=webhook.message } end
+state.catalogs = function() return catalogs end
+state.stats = function() return tracker:snapshot(os.clock()) end
+state.audit = function()
+    local pending={}
+    for _,page in ipairs(Pages) do
+        for _,section in ipairs(page.sections) do
+            for _,field in ipairs(section[3]) do
+                if field.kind=="Toggle" and not connected[field.id] then table.insert(pending,field.name) end
+            end
+        end
+    end
+    return {pending=pending,world=LiveGame.world()}
+end
+state.setOption = function(id, value)
+    local ok, message = settings:set(id, value, catalogs)
+    if not ok then error(message) end
+    if id == "farm" then applyFarmToggle(settings.values.farm) end
+    if id=="targetingMode" or id=="enemyCategory" then target=nil end
+    if connected[id] then rewards:reset() end
+    if settings.fields[id].kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
+    sync()
+end
+state.start = function() state.setOption("farm", true) end
+state.stop = stop
+-- Native Settings actions share the dashboard's cleanup and profile guards.
+local getConfig, loadConfig = ui.GetConfig, ui.LoadConfig
+function ui:GetConfig()
+    local profile = HttpService:JSONDecode(getConfig(self))
+    profile["live.webhookAddress"] = nil
+    profile.__ActivityPriority = settings.values.priority
+    profile.__RaidCards = settings.values.cards
+    profile.__Preferences=table.clone(settings.values)
+    profile.__TrackerPosition=tracker:position()
+    return HttpService:JSONEncode(profile)
+end
+function ui:LoadConfig(raw)
+    local decodedOk, profile = pcall(HttpService.JSONDecode, HttpService, raw)
+    if not decodedOk or type(profile) ~= "table" then return false, "Enter a JSON object" end
+    stop()
+    profile["live.farm"] = false
+    for _,id in ipairs(transactionFlags) do profile["live." .. id]=false end
+    profile["live.webhookAddress"] = nil
+    syncing = true
+    local ok, message = loadConfig(self, HttpService:JSONEncode(profile))
+    if ok then
+        local values = type(profile.__Preferences)=="table" and profile.__Preferences or table.clone(settings.values)
+        if type(profile.__Preferences)~="table" then
+            for id, field in pairs(settings.fields) do
+                local value = self:GetFlag("live." .. id)
+                if field.catalog then value = map(value, catalogs[field.catalog], true) end
+                values[id] = value
+            end
+        end
+        values.priority = profile.__ActivityPriority or values.priority
+        values.cards = profile.__RaidCards or values.cards
+        values.farm = false
+        for _,id in ipairs(transactionFlags) do values[id]=false end
+        settings:restore(values, catalogs, cardIds())
+        rewards:reset()
+    end
+    sync()
+    if ok then tracker:setPosition(profile.__TrackerPosition) end
+    return ok, message
+end
+function ui:Unload() state.unload() end
+ui:CreateSettingsPage(window)
+notify("Loaded. Choose a targeting mode and enable Auto Farm. Enemy selection is optional.")

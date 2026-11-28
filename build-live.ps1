@@ -1,0 +1,20 @@
+$ErrorActionPreference = 'Stop'
+$liveRoot = $PSScriptRoot
+$liveParts = [System.Collections.Generic.List[string]]::new()
+$liveParts.Add('-- Anime Champions X dashboard. Generated from src by build-live.ps1.')
+$liveParts.Add('local bundled = {}')
+foreach ($moduleName in @('VibeUI', 'Pages', 'Settings', 'OrderList', 'LiveRewards', 'LiveGame', 'LiveProgression', 'LiveLoot', 'LiveRuns', 'LiveWebhook', 'LiveController', 'LiveGuard', 'LiveTargeting', 'LiveStats', 'LiveStatsModel')) {
+    $modulePath = Join-Path $liveRoot "src/Dashboard/$moduleName.luau"
+    if ($moduleName -eq 'LiveRewards') { $modulePath = Join-Path $liveRoot 'src/LiveRewards.luau' }
+    if ($moduleName -eq 'LiveGame') { $modulePath = Join-Path $liveRoot 'src/LiveGame.luau' }
+    if ($moduleName -in @('LiveProgression','LiveLoot','LiveRuns','LiveWebhook','LiveController','LiveGuard','LiveTargeting','LiveStats','LiveStatsModel')) { $modulePath = Join-Path $liveRoot "src/$moduleName.luau" }
+    $liveParts.Add("bundled.$moduleName = function()")
+    if ($moduleName -eq 'VibeUI') {
+        $liveParts.Add('local gethui = function() return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui") end')
+        $liveParts.Add('local setthreadidentity, getthreadidentity = nil, nil')
+    }
+    $liveParts.Add([IO.File]::ReadAllText($modulePath))
+    $liveParts.Add('end')
+}
+$liveParts.Add([IO.File]::ReadAllText((Join-Path $liveRoot 'src/Live.client.luau')))
+[IO.File]::WriteAllText((Join-Path $liveRoot 'AnimeChampionsX.luau'), ($liveParts -join "`n"), [Text.UTF8Encoding]::new($false))

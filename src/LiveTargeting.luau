@@ -1,0 +1,79 @@
+local Targeting = {}
+
+Targeting.modes = {
+    { id = "nearest", label = "Nearest" },
+    { id = "highest_hp", label = "Highest HP" },
+    { id = "lowest_hp", label = "Lowest HP" },
+    { id = "highest_level", label = "Highest Level" },
+    { id = "lowest_level", label = "Lowest Level" },
+}
+
+Targeting.categories = {
+    { id = "regular", label = "Regular Only" },
+    { id = "special", label = "Bosses / Objectives Only" },
+    { id = "all", label = "All Enemies" },
+}
+
+function Targeting.isSpecial(definition, championRank, overworldBoss)
+    return overworldBoss or definition.object == true or definition.class == "Boss"
+        or type(definition.enemyRank) == "number" and definition.enemyRank >= championRank
+end
+
+local metrics = {
+    highest_hp = { field = "health", descending = true },
+    lowest_hp = { field = "health", descending = false },
+    highest_level = { field = "level", descending = true },
+    lowest_level = { field = "level", descending = false },
+}
+
+function Targeting.groupEnemies(items)
+    local groups = {}
+    for _, item in ipairs(items) do
+        local group = groups[item.label]
+        if not group then
+            group = { id = item.id, label = item.label, aliases = {} }
+            groups[item.label] = group
+        end
+        if not table.find(group.aliases, item.id) then table.insert(group.aliases, item.id) end
+    end
+    local result = {}
+    for _, group in pairs(groups) do
+        table.sort(group.aliases)
+        group.id = group.aliases[1]
+        table.insert(result, group)
+    end
+    table.sort(result, function(a, b) return a.label < b.label end)
+    return result
+end
+
+function Targeting.allowed(enemy, settings, ignoreSelection)
+    if not ignoreSelection then
+        local category = settings.enemyCategory or "regular"
+        if category == "regular" and enemy.special then return false end
+        if category == "special" and not enemy.special then return false end
+    end
+    local selected = ignoreSelection or #settings.targets == 0 or table.find(settings.targets, enemy.selectionId or enemy.character) ~= nil
+    local withinLevel = settings.maxLevel == 0 or enemy.level ~= nil and enemy.level <= settings.maxLevel
+    return selected and withinLevel
+end
+
+function Targeting.less(a, b, settings, inRaid)
+    if settings.raidBossFirst and inRaid and a.boss ~= b.boss then return a.boss end
+    if a.questTarget ~= b.questTarget then return a.questTarget end
+    local ap = table.find(settings.preferred, a.selectionId or a.character) or math.huge
+    local bp = table.find(settings.preferred, b.selectionId or b.character) or math.huge
+    if ap ~= bp then return ap < bp end
+    if settings.shiny and a.shiny ~= b.shiny then return a.shiny end
+    local metric = metrics[settings.targetingMode]
+    if metric then
+        local av, bv = a[metric.field], b[metric.field]
+        if type(av) == "number" and type(bv) == "number" and av ~= bv then
+            if metric.descending then return av > bv end
+            return av < bv
+        end
+    end
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    return a.id < b.id
+end
+
+return Targeting
