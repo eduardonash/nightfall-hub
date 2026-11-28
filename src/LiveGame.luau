@@ -24,8 +24,11 @@ local Globals=require(R.Client.services.ClientUIService.UIGlobals)
 local Game = {}
 function Game.read(key) return Data[key] and Fusion.peek(Data[key]) end
 function Game.world() return Players.LocalPlayer:GetAttribute("OverworldWorldId") end
+function Game.extraPulls()
+    return RepairRules.extraPulls(Game.read("Repaired"),Game.read("ExtraPulls"))
+end
 function Game.pullCapacity(id)
-    local extra=Game.read("ExtraPulls") or 0
+    local extra=Game.extraPulls()
     if Banners[id] then return BannerRules.maxPulls(Banners[id],extra),extra end
     local maximum=1
     for _,bannerId in ipairs(BannerRules.orderedIds())do maximum=math.max(maximum,BannerRules.maxPulls(Banners[bannerId],extra))end
@@ -135,7 +138,7 @@ function Game.new(state,settings)
         if not BannerRules.isUnlocked(id,bannerContext()) then return nil,"Selected banner is locked" end
         if not BannerRules.isOpen(banner,workspace:GetServerTimeNow()) then return nil,"Banner closed" end
         if BannerService.IsPulling() then return nil,"Waiting for current summon" end
-        if not BannerRules.isPullCount(banner,v.pulls,Game.read("ExtraPulls") or 0) then return nil,"Pull quantity exceeds your current capacity" end
+        if not BannerRules.isPullCount(banner,v.pulls,Game.extraPulls()) then return nil,"Pull quantity exceeds your current capacity" end
         if Storage.room(Game.read("Champions") or {},Game.read("ChampionStorageCapacity"))<v.pulls then return nil,"Champion storage full" end
         local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true,v.pulls)
         if (items[banner.pullCurrency] or 0)<price then return nil,"Not enough " .. banner.pullCurrency end

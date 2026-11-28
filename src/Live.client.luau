@@ -66,7 +66,7 @@ local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobal
 local fusion=require(ReplicatedStorage.Packages.Fusion)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.1.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.1.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
