@@ -32,7 +32,7 @@ function Runs.new(state,settings,emit)
     end)
     connect(Network.MatchResults_VoteState.OnClientEvent,function(value) self.vote=value end)
     connect(Network.StageScene_Talk.OnClientEvent,function() self.scene=true end)
-    connect(Network.Gamemode_RunReset.OnClientEvent,function() self.snapshot=nil; self.vote=nil; self.scene=false end)
+    connect(Network.Gamemode_RunReset.OnClientEvent,function() self.snapshot=nil; self.vote=nil; self.scene=false; self.finishedAt=nil end)
     function self:destroy() for _,connection in ipairs(self.connections) do connection:Disconnect() end end
     local function ready(level)
         local champions=F.peek(Data.Champions) or {}
@@ -48,7 +48,7 @@ function Runs.new(state,settings,emit)
         local mode=F.peek(Globals.GamemodeId)
         local context=F.peek(Context)
         if mode~="overworld" then
-            if v.skipScenes and self.scene and F.peek(Globals.SceneHold) then
+            if v.skipScenes and F.peek(Globals.SceneHold) then
                 return {activity="Missions",flag="skipScenes",label="Continue story scene",run=function() Network.StageScene_Continue:FireServer(); return true end}
             end
             if v.leaveJoined and self.snapshot and #self.snapshot.participantUserIds>1 and F.peek(Results.CanLeaveMatch) then
@@ -56,10 +56,12 @@ function Runs.new(state,settings,emit)
                     return Transition.Depart({kind="leave",send=function(ticket) Network.MatchResults_LeaveRun:FireServer(ticket) end})
                 end}
             end
-            if v.vote and self.snapshot and self.snapshot.status~="ongoing" and os.clock()-(self.finishedAt or os.clock())>=v.voteDelay then
+            local outcome=self.snapshot and self.snapshot.status or F.peek(Results.Outcome)
+            if (outcome=="victory" or outcome=="defeat") and not self.finishedAt then self.finishedAt=os.clock() end
+            if v.vote and (outcome=="victory" or outcome=="defeat") and os.clock()-(self.finishedAt or os.clock())>=v.voteDelay then
                 local action=mode=="raid" and v.afterRaid or v.afterMission
                 local choice=({world="lobby",retry="retry",next="next"})[action]
-                local key="vote/" .. self.snapshot.runId
+                local key="vote/" .. (self.snapshot and self.snapshot.runId or "loaded/"..mode)
                 if choice and not self.seen[key] then
                     return {activity=mode=="raid" and "Raid" or "Missions",flag="vote",label="Vote after run",key=key,run=function() Results.SetVote(choice); self.seen[key]=true; return true end}
                 end

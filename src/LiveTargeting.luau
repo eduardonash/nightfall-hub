@@ -46,6 +46,12 @@ function Targeting.groupEnemies(items)
     return result
 end
 
+function Targeting.instanceCombat(mode,settings,farming)
+    if mode=="raid" then return farming or settings.raids end
+    if mode=="stage" then return farming or settings.missions or settings.boss end
+    return mode=="defense" and farming or false
+end
+
 function Targeting.allowed(enemy, settings, ignoreSelection)
     if not ignoreSelection then
         local category = settings.enemyCategory or "regular"

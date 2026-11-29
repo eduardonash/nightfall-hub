@@ -4,8 +4,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local environment = getgenv()
+while not game:IsLoaded() do task.wait(0.2) end
+local placeConfig=require(ReplicatedStorage.Config.PlaceConfig)
+assert(placeConfig.isProductionUniverse() or placeConfig.isPlaytestUniverse(), "This hub targets Anime Champions X and its subplaces")
+local fusion=require(ReplicatedStorage.Packages.Fusion)
+local dataService=require(ReplicatedStorage.Client.services.ClientDataService)
+local dataDeadline=os.clock()+30
+while fusion.peek(dataService.Status)~="ready" and os.clock()<dataDeadline do task.wait(0.2) end
+assert(fusion.peek(dataService.Status)=="ready", "Waiting for player data timed out. Re-execute after the game finishes loading.")
+if environment.NightfallRunner and environment.NightfallRunner.stop then environment.NightfallRunner.stop("Replaced by the hub") end
 if environment.AnimeChampionsDashboard and environment.AnimeChampionsDashboard.unload then environment.AnimeChampionsDashboard.unload() end
-assert(game.PlaceId == 78266264678775, "This build targets Anime Champions X overworld")
 local ui = bundled.VibeUI()
 local Pages = bundled.Pages()
 local Targeting=bundled.LiveTargeting()
@@ -63,10 +71,9 @@ local abilities = require(ReplicatedStorage.Client.services.ClientChampionAbilit
 local roster=require(ReplicatedStorage.Client.services.ClientRosterService)
 local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
-local fusion=require(ReplicatedStorage.Packages.Fusion)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.1.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.2.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -93,7 +100,8 @@ local function enemies()
         local member = summary.members[1]
         local inInstance=fusion.peek(globals.GamemodeId)~="overworld"
         local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==LiveGame.world()
-        if member and summary.centroid and inArea and teams.areEntitiesHostile(entity, member) then
+        local available=not inInstance or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
+        if member and summary.centroid and inArea and available and teams.areEntitiesHostile(entity, member) then
             local character = world:get(member, components.Character)
             local health,level=0,0
             local special=false
@@ -129,7 +137,8 @@ local function refresh()
     local seen, list = {}, {}
     local CharacterDefs = require(ReplicatedStorage.Shared.CharacterDefs)
     local Overworld = require(ReplicatedStorage.Config.OverworldMode)
-    for _, id in ipairs(Overworld.getWorldEnemyIds(LiveGame.world())) do
+    local worldEnemies=fusion.peek(globals.GamemodeId)=="overworld" and Overworld.getWorldEnemyIds(LiveGame.world()) or {}
+    for _, id in ipairs(worldEnemies) do
         seen[id]=true
         table.insert(list,{id=id,label=CharacterDefs.get(id).displayName})
     end
@@ -418,7 +427,7 @@ local function tick(now)
     end
     local candidates = {}
     local questTargets = values.questFirst and rewards:questTargets() or {}
-    local instanceCombat=fusion.peek(globals.GamemodeId)~="overworld" and (values.missions or values.raids or values.boss)
+    local instanceCombat=Targeting.instanceCombat(fusion.peek(globals.GamemodeId),values,state.running)
     for _, enemy in ipairs(enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
         if (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
@@ -487,7 +496,7 @@ state.audit = function()
             end
         end
     end
-    return {pending=pending,world=LiveGame.world()}
+    return {pending=pending,world=LiveGame.world(),mode=fusion.peek(globals.GamemodeId),placeId=game.PlaceId}
 end
 state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
