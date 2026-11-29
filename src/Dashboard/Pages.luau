@@ -30,6 +30,10 @@ return {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
 			toggle("bossRepeat", "Repeat Cleared Boss"), select("bossChoice", "Boss To Repeat", "bosses"),
 		} },
+		{ "Zone Queue", 1, {
+			toggle("zoneQueue", "Use Zone Queue", false, "Farm every eligible enemy within 25 studs of each marker, in placement order. Applies in the overworld."),
+			button("addZone", "Add Zone"), button("clearZones", "Clear Zones"),
+		} },
 		{ "Combat", 2, {
 			toggle("abilities", "Auto Abilities", true), toggle("guardBreak", "Abilities On Guard Break", true),
 			toggle("drops", "Auto Collect Drops", true),

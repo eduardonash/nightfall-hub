@@ -17,6 +17,8 @@ if environment.AnimeChampionsDashboard and environment.AnimeChampionsDashboard.u
 local ui = bundled.VibeUI()
 local Pages = bundled.Pages()
 local Targeting=bundled.LiveTargeting()
+local ZoneQueue=bundled.LiveZones()
+local zones=ZoneQueue.new()
 for _,page in ipairs(Pages) do
     if page.name=="Farm" then
         for _,section in ipairs(page.sections) do
@@ -73,7 +75,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.2.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.3.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -91,6 +93,8 @@ end
 catalogs.afterRun = { { id = "world", label = "Back To World" } }
 local function enemies()
     local result = {}
+    local inInstance = fusion.peek(globals.GamemodeId) ~= "overworld"
+    local requireTargetable = inInstance or state.running and settings.values.zoneQueue
     local entity
     for id, value in world:query(components.Player) do
         if value == player then entity = id break end
@@ -98,9 +102,8 @@ local function enemies()
     if not entity then return result end
     for id, summary in pairs(packs.activeSummaries()) do
         local member = summary.members[1]
-        local inInstance=fusion.peek(globals.GamemodeId)~="overworld"
         local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==LiveGame.world()
-        local available=not inInstance or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
+        local available=not requireTargetable or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
         if member and summary.centroid and inArea and available and teams.areEntitiesHostile(entity, member) then
             local character = world:get(member, components.Character)
             local health,level=0,0
@@ -184,6 +187,8 @@ end
 local function stop()
     state.running = false
     state.active = nil
+    target = nil
+    zones:reset()
     settings.values.farm = false
     if controls.farm then
         local previous = syncing
@@ -252,6 +257,23 @@ local actions = {
     refresh = function() refresh(); settings:restore(settings.values, catalogs, cardIds()); sync() end,
     travel = function() local ok,message=gameActions:travel(settings.values.world); if not ok then notify(message) end end,
 }
+actions.addZone = function()
+    local worldId = LiveGame.world()
+    if fusion.peek(globals.GamemodeId) ~= "overworld" or not worldId then
+        notify("Add zones in the overworld")
+        return
+    end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then notify("Wait for your character to spawn"); return end
+    local number = zones:add(worldId, character, root)
+    notify("Added Zone " .. number)
+end
+actions.clearZones = function()
+    zones:clear()
+    if settings.values.zoneQueue then target = nil end
+    notify("Cleared all zones")
+end
 actions.refreshTrait=actions.refresh
 actions.refreshFeed=actions.refresh
 actions.resetStats=function() tracker:reset() end
@@ -321,6 +343,7 @@ for _, page in ipairs(Pages) do
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
                     if field.id == "farm" then applyFarmToggle(value) end
+                    if field.id == "zoneQueue" then target=nil; zones:reset() end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
                     if field.id=="banner" then actions.refresh()end
@@ -340,6 +363,7 @@ function state.unload()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
     controllers:destroy()
+    zones:clear()
     tracker:destroy()
     unloadUI(ui)
     if environment.AnimeChampionsDashboard == state then environment.AnimeChampionsDashboard = nil end
@@ -377,6 +401,11 @@ local function castAbilities(now)
 end
 local function tick(now)
     if syncing then return end
+    local mode = fusion.peek(globals.GamemodeId)
+    local worldId = mode == "overworld" and LiveGame.world() or nil
+    zones:show(worldId)
+    local useZones = mode == "overworld" and state.running and settings.values.zoneQueue
+    if not useZones then zones:highlight(nil) end
     controllers:collectDrops()
     webhookStatus:SetText(webhook.message)
     if fusion.peek(transition.Active) then status:SetText("Waiting for instance transition"); return end
@@ -396,7 +425,12 @@ local function tick(now)
     rewardStatus:SetText(rewards.message)
     if rewards.moving then status:SetText(rewards.message); return end
     local maximumRank=math.huge
-    if state.running and fusion.peek(globals.GamemodeId)=="overworld" then
+    local zoneIndex, zoneEnemies
+    local queue = useZones and zones.worlds[worldId] or nil
+    if useZones then
+        if queue then zoneIndex, zoneEnemies = ZoneQueue.select(queue.centers, queue.cursor, enemies()) end
+        if zoneIndex then maximumRank = table.find(settings.values.priority, "Auto Farm") or 99 end
+    elseif state.running and mode=="overworld" then
         for _,enemy in ipairs(enemies()) do
             if Targeting.allowed(enemy,settings.values) then maximumRank=table.find(settings.values.priority,"Auto Farm") or 99; break end
         end
@@ -427,16 +461,28 @@ local function tick(now)
     end
     local candidates = {}
     local questTargets = values.questFirst and rewards:questTargets() or {}
-    local instanceCombat=Targeting.instanceCombat(fusion.peek(globals.GamemodeId),values,state.running)
-    for _, enemy in ipairs(enemies()) do
+    local instanceCombat=Targeting.instanceCombat(mode,values,state.running)
+    if useZones then
+        if not zoneIndex then
+            zones:highlight(queue and queue.markers[queue.cursor])
+            state.active = nil
+            target = nil
+            status:SetText(queue and "Zone Queue · Waiting for enemies" or "Zone Queue · Add a zone to start")
+            return
+        end
+        if zoneIndex ~= queue.cursor then target = nil end
+        queue.cursor = zoneIndex
+        zones:highlight(queue.markers[zoneIndex])
+    end
+    for _, enemy in ipairs(useZones and zoneEnemies or enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
-        if (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
+        if useZones or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
-            if enemy.distance < 1000 then table.insert(candidates, enemy) end
+            if useZones or enemy.distance < 1000 then table.insert(candidates, enemy) end
         end
     end
     table.sort(candidates, function(a,b)
-        return Targeting.less(a,b,values,fusion.peek(globals.GamemodeId)=="raid")
+        return Targeting.less(a,b,values,mode=="raid")
     end)
     local enemy
     for _, candidate in ipairs(candidates) do if candidate.id == target then enemy = candidate break end end
@@ -448,7 +494,8 @@ local function tick(now)
         state.error = "Target timed out. Retrying in 5 seconds"; return
     end
     state.active = "Auto Farm"
-    status:SetText("Auto Farm · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
+    local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    status:SetText(activity .. " · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
     if enemy.distance > 12 then
         local destination = enemy.position + Vector3.new(0, 3, 8)
         character:PivotTo(CFrame.lookAt(destination, enemy.position))
@@ -502,6 +549,7 @@ state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
+    if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" then target=nil end
     if connected[id] then rewards:reset() end
     if settings.fields[id].kind=="Toggle" then controllers:reset(); gameActions.failures=0 end

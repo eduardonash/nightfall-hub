@@ -4427,6 +4427,10 @@ return {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
 			toggle("bossRepeat", "Repeat Cleared Boss"), select("bossChoice", "Boss To Repeat", "bosses"),
 		} },
+		{ "Zone Queue", 1, {
+			toggle("zoneQueue", "Use Zone Queue", false, "Farm every eligible enemy within 25 studs of each marker, in placement order. Applies in the overworld."),
+			button("addZone", "Add Zone"), button("clearZones", "Clear Zones"),
+		} },
 		{ "Combat", 2, {
 			toggle("abilities", "Auto Abilities", true), toggle("guardBreak", "Abilities On Guard Break", true),
 			toggle("drops", "Auto Collect Drops", true),
@@ -5983,6 +5987,124 @@ end
 return Lineup
 
 end
+bundled.LiveZones = function()
+local Zones = {}
+local radius = 25
+
+function Zones.select(zones, cursor, enemies)
+    local count = #zones
+    for offset = 0, count - 1 do
+        local index = (cursor - 1 + offset) % count + 1
+        local center = zones[index]
+        local candidates = {}
+        for _, enemy in ipairs(enemies) do
+            local dx = enemy.position.X - center.X
+            local dz = enemy.position.Z - center.Z
+            if dx * dx + dz * dz <= radius * radius then
+                table.insert(candidates, enemy)
+            end
+        end
+        if #candidates > 0 then return index, candidates end
+    end
+    return nil, {}
+end
+
+function Zones.new()
+    local folders = {}
+    local visible, activeMarker
+    local inactiveColor = Color3.fromRGB(91, 155, 242)
+    local activeColor = Color3.fromRGB(75, 222, 121)
+    local self = {worlds = {}}
+
+    function self:highlight(marker)
+        if marker == activeMarker then return end
+        if activeMarker then activeMarker.Color = inactiveColor end
+        activeMarker = marker
+        if marker then marker.Color = activeColor end
+    end
+
+    function self:show(worldId)
+        local folder = folders[worldId]
+        if visible == folder then return end
+        self:highlight(nil)
+        if visible then visible.Parent = nil end
+        visible = folder
+        if folder then folder.Parent = workspace end
+    end
+
+    function self:add(worldId, character, root)
+        local queue = self.worlds[worldId]
+        if not queue then
+            local folder = Instance.new("Folder")
+            folder.Name = "NightfallFarmZones"
+            folders[worldId] = folder
+            queue = {centers = {}, markers = {}, cursor = 1}
+            self.worlds[worldId] = queue
+        end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = {character, folders[worldId]}
+        params.RespectCanCollide = true
+        local floor = workspace:Raycast(root.Position, Vector3.new(0, -30, 0), params)
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        local height = root.Size.Y / 2 + (humanoid and humanoid.HipHeight or 2)
+        local center = Vector3.new(root.Position.X, floor and floor.Position.Y or root.Position.Y - height, root.Position.Z)
+        local number = #queue.centers + 1
+        local marker = Instance.new("Part")
+        marker.Name = "Zone " .. number
+        marker.Shape = Enum.PartType.Cylinder
+        marker.Size = Vector3.new(0.14, radius * 2, radius * 2)
+        marker.CFrame = CFrame.new(center + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+        marker.Anchored = true
+        marker.CanCollide = false
+        marker.CanTouch = false
+        marker.CanQuery = false
+        marker.CastShadow = false
+        marker.Material = Enum.Material.Neon
+        marker.Color = inactiveColor
+        marker.Transparency = 0.72
+
+        local badge = Instance.new("BillboardGui")
+        badge.Size = UDim2.fromOffset(92, 27)
+        badge.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
+        badge.MaxDistance = 180
+        badge.AlwaysOnTop = true
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.Text = "ZONE " .. number
+        label.TextColor3 = Color3.new(1, 1, 1)
+        label.TextStrokeTransparency = 0.2
+        label.TextSize = 16
+        label.Font = Enum.Font.GothamBold
+        label.Parent = badge
+        badge.Parent = marker
+        marker.Parent = folders[worldId]
+        queue.centers[number] = center
+        queue.markers[number] = marker
+        self:show(worldId)
+        return number
+    end
+
+    function self:reset()
+        self:highlight(nil)
+        for _, queue in pairs(self.worlds) do queue.cursor = 1 end
+    end
+
+    function self:clear()
+        self:highlight(nil)
+        for _, folder in pairs(folders) do folder:Destroy() end
+        table.clear(folders)
+        table.clear(self.worlds)
+        visible = nil
+    end
+
+    return self
+end
+
+return Zones
+
+end
 -- Bundled by build-live.ps1. Auto Farm directly controls execution.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6002,6 +6124,8 @@ if environment.AnimeChampionsDashboard and environment.AnimeChampionsDashboard.u
 local ui = bundled.VibeUI()
 local Pages = bundled.Pages()
 local Targeting=bundled.LiveTargeting()
+local ZoneQueue=bundled.LiveZones()
+local zones=ZoneQueue.new()
 for _,page in ipairs(Pages) do
     if page.name=="Farm" then
         for _,section in ipairs(page.sections) do
@@ -6058,7 +6182,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.2.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.3.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6076,6 +6200,8 @@ end
 catalogs.afterRun = { { id = "world", label = "Back To World" } }
 local function enemies()
     local result = {}
+    local inInstance = fusion.peek(globals.GamemodeId) ~= "overworld"
+    local requireTargetable = inInstance or state.running and settings.values.zoneQueue
     local entity
     for id, value in world:query(components.Player) do
         if value == player then entity = id break end
@@ -6083,9 +6209,8 @@ local function enemies()
     if not entity then return result end
     for id, summary in pairs(packs.activeSummaries()) do
         local member = summary.members[1]
-        local inInstance=fusion.peek(globals.GamemodeId)~="overworld"
         local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==LiveGame.world()
-        local available=not inInstance or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
+        local available=not requireTargetable or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
         if member and summary.centroid and inArea and available and teams.areEntitiesHostile(entity, member) then
             local character = world:get(member, components.Character)
             local health,level=0,0
@@ -6169,6 +6294,8 @@ end
 local function stop()
     state.running = false
     state.active = nil
+    target = nil
+    zones:reset()
     settings.values.farm = false
     if controls.farm then
         local previous = syncing
@@ -6237,6 +6364,23 @@ local actions = {
     refresh = function() refresh(); settings:restore(settings.values, catalogs, cardIds()); sync() end,
     travel = function() local ok,message=gameActions:travel(settings.values.world); if not ok then notify(message) end end,
 }
+actions.addZone = function()
+    local worldId = LiveGame.world()
+    if fusion.peek(globals.GamemodeId) ~= "overworld" or not worldId then
+        notify("Add zones in the overworld")
+        return
+    end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then notify("Wait for your character to spawn"); return end
+    local number = zones:add(worldId, character, root)
+    notify("Added Zone " .. number)
+end
+actions.clearZones = function()
+    zones:clear()
+    if settings.values.zoneQueue then target = nil end
+    notify("Cleared all zones")
+end
 actions.refreshTrait=actions.refresh
 actions.refreshFeed=actions.refresh
 actions.resetStats=function() tracker:reset() end
@@ -6306,6 +6450,7 @@ for _, page in ipairs(Pages) do
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
                     if field.id == "farm" then applyFarmToggle(value) end
+                    if field.id == "zoneQueue" then target=nil; zones:reset() end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
                     if field.id=="banner" then actions.refresh()end
@@ -6325,6 +6470,7 @@ function state.unload()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
     controllers:destroy()
+    zones:clear()
     tracker:destroy()
     unloadUI(ui)
     if environment.AnimeChampionsDashboard == state then environment.AnimeChampionsDashboard = nil end
@@ -6362,6 +6508,11 @@ local function castAbilities(now)
 end
 local function tick(now)
     if syncing then return end
+    local mode = fusion.peek(globals.GamemodeId)
+    local worldId = mode == "overworld" and LiveGame.world() or nil
+    zones:show(worldId)
+    local useZones = mode == "overworld" and state.running and settings.values.zoneQueue
+    if not useZones then zones:highlight(nil) end
     controllers:collectDrops()
     webhookStatus:SetText(webhook.message)
     if fusion.peek(transition.Active) then status:SetText("Waiting for instance transition"); return end
@@ -6381,7 +6532,12 @@ local function tick(now)
     rewardStatus:SetText(rewards.message)
     if rewards.moving then status:SetText(rewards.message); return end
     local maximumRank=math.huge
-    if state.running and fusion.peek(globals.GamemodeId)=="overworld" then
+    local zoneIndex, zoneEnemies
+    local queue = useZones and zones.worlds[worldId] or nil
+    if useZones then
+        if queue then zoneIndex, zoneEnemies = ZoneQueue.select(queue.centers, queue.cursor, enemies()) end
+        if zoneIndex then maximumRank = table.find(settings.values.priority, "Auto Farm") or 99 end
+    elseif state.running and mode=="overworld" then
         for _,enemy in ipairs(enemies()) do
             if Targeting.allowed(enemy,settings.values) then maximumRank=table.find(settings.values.priority,"Auto Farm") or 99; break end
         end
@@ -6412,16 +6568,28 @@ local function tick(now)
     end
     local candidates = {}
     local questTargets = values.questFirst and rewards:questTargets() or {}
-    local instanceCombat=Targeting.instanceCombat(fusion.peek(globals.GamemodeId),values,state.running)
-    for _, enemy in ipairs(enemies()) do
+    local instanceCombat=Targeting.instanceCombat(mode,values,state.running)
+    if useZones then
+        if not zoneIndex then
+            zones:highlight(queue and queue.markers[queue.cursor])
+            state.active = nil
+            target = nil
+            status:SetText(queue and "Zone Queue · Waiting for enemies" or "Zone Queue · Add a zone to start")
+            return
+        end
+        if zoneIndex ~= queue.cursor then target = nil end
+        queue.cursor = zoneIndex
+        zones:highlight(queue.markers[zoneIndex])
+    end
+    for _, enemy in ipairs(useZones and zoneEnemies or enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
-        if (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
+        if useZones or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
-            if enemy.distance < 1000 then table.insert(candidates, enemy) end
+            if useZones or enemy.distance < 1000 then table.insert(candidates, enemy) end
         end
     end
     table.sort(candidates, function(a,b)
-        return Targeting.less(a,b,values,fusion.peek(globals.GamemodeId)=="raid")
+        return Targeting.less(a,b,values,mode=="raid")
     end)
     local enemy
     for _, candidate in ipairs(candidates) do if candidate.id == target then enemy = candidate break end end
@@ -6433,7 +6601,8 @@ local function tick(now)
         state.error = "Target timed out. Retrying in 5 seconds"; return
     end
     state.active = "Auto Farm"
-    status:SetText("Auto Farm · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
+    local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    status:SetText(activity .. " · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
     if enemy.distance > 12 then
         local destination = enemy.position + Vector3.new(0, 3, 8)
         character:PivotTo(CFrame.lookAt(destination, enemy.position))
@@ -6487,6 +6656,7 @@ state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
+    if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" then target=nil end
     if connected[id] then rewards:reset() end
     if settings.fields[id].kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
