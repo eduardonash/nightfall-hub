@@ -3,11 +3,11 @@ $liveRoot = $PSScriptRoot
 $liveParts = [System.Collections.Generic.List[string]]::new()
 $liveParts.Add('-- Anime Champions X dashboard. Generated from src by build-live.ps1.')
 $liveParts.Add('local bundled = {}')
-foreach ($moduleName in @('VibeUI', 'Pages', 'Settings', 'OrderList', 'LiveRewards', 'LiveGame', 'LiveProgression', 'LiveLoot', 'LiveRuns', 'LiveWebhook', 'LiveController', 'LiveGuard', 'LiveTargeting', 'LiveStats', 'LiveStatsModel', 'LiveLineup', 'LiveZones', 'Performance', 'Rendering', 'FarmOverlay')) {
+foreach ($moduleName in @('VibeUI', 'Pages', 'Settings', 'OrderList', 'LiveRewards', 'LiveGame', 'LiveProgression', 'LiveLoot', 'LiveRuns', 'LiveWebhook', 'LiveController', 'LiveGuard', 'LiveTargeting', 'LiveStats', 'LiveStatsModel', 'LiveLineup', 'LiveZones', 'Performance', 'Rendering', 'FarmOverlay', 'WebhookFormat')) {
     $modulePath = Join-Path $liveRoot "src/Dashboard/$moduleName.luau"
     if ($moduleName -eq 'LiveRewards') { $modulePath = Join-Path $liveRoot 'src/LiveRewards.luau' }
     if ($moduleName -eq 'LiveGame') { $modulePath = Join-Path $liveRoot 'src/LiveGame.luau' }
-    if ($moduleName -in @('Performance','Rendering','FarmOverlay')) { $modulePath = Join-Path $liveRoot "src/$moduleName.luau" }
+    if ($moduleName -in @('Performance','Rendering','FarmOverlay','WebhookFormat')) { $modulePath = Join-Path $liveRoot "src/$moduleName.luau" }
     if ($moduleName -in @('LiveProgression','LiveLoot','LiveRuns','LiveWebhook','LiveController','LiveGuard','LiveTargeting','LiveStats','LiveStatsModel','LiveLineup','LiveZones')) { $modulePath = Join-Path $liveRoot "src/$moduleName.luau" }
     $liveParts.Add("bundled.$moduleName = function()")
     if ($moduleName -eq 'VibeUI') {

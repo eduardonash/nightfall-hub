@@ -1,4 +1,10 @@
 local Http=game:GetService("HttpService")
+local R = game:GetService("ReplicatedStorage")
+local Items = require(R.Shared.ItemDefs)
+local Characters = require(R.Shared.CharacterDefs)
+local Rarities = require(R.Config.RarityConfig)
+local Raid = require(R.Config.RaidRun)
+local Format = bundled.WebhookFormat()
 local Webhook={}
 function Webhook.normalizeAddress(value)
     if type(value) ~= "string" then return nil end
@@ -27,6 +33,28 @@ function Webhook.new(state,settings)
     local self={queue={},seen={},busy=false,nextAt=0,message="Webhook off"}
     local environment = getgenv and getgenv() or {}
     local send=request or http_request or (http and http.request) or (syn and syn.request) or environment.request or environment.http_request
+    local info = {
+        item = function(id)
+            local item = Items.tryGet(id)
+            return item and item.displayName
+        end,
+        activity = function(result)
+            if type(result.activityId) ~= "string" then return nil end
+            if result.gamemodeId == "raid" then
+                local base, tier = Raid.parseActivityId(result.activityId)
+                if base then return Raid.getBase(base).displayName .. " · Tier " .. tostring(tier) end
+            end
+            return (result.activityId:gsub("_", " "):gsub("%f[%a]%l", string.upper)):sub(1, 160)
+        end,
+        champion = function(champion)
+            if type(champion) ~= "table" or not champion.id then return nil end
+            local definition = Characters.get(champion.id)
+            if definition and table.find(settings.values.summonRarities, definition.rarity) then
+                return definition.displayName, Rarities.getDisplayName(definition.rarity)
+            end
+            return nil
+        end,
+    }
     function self:setAddress(value)
         local address = Webhook.normalizeAddress(value)
         if self.address == address then return end
@@ -40,16 +68,11 @@ function Webhook.new(state,settings)
         if self.seen[key] or #self.queue>=30 then return end
         if not self.address then self.message="Enter a valid Discord webhook URL"; return end
         if type(send)~="function" then self.message="Executor HTTP requests unavailable"; return end
-        if kind=="summon" and not manual then
-            local Characters=require(game.ReplicatedStorage.Shared.CharacterDefs)
-            local eligible=false
-            for _,champion in ipairs(data) do
-                if champion.id and table.find(v.summonRarities,Characters.get(champion.id).rarity) then eligible=true end
-            end
-            if not eligible then return end
-        end
+        local ok, embed = pcall(Format.embed, kind, data, info)
+        if not ok then self.message = "Could not format webhook report"; return end
+        if not embed then return end
         self.seen[key]=true
-        table.insert(self.queue,{kind=kind,data=data,attempts=0,manual=manual})
+        table.insert(self.queue,{kind=kind,embed=embed,attempts=0,manual=manual})
         self.message="Webhook queued"
     end
     function self:tick(now)
@@ -62,38 +85,33 @@ function Webhook.new(state,settings)
         local prefix=""
         if v.everyone then table.insert(mentions.parse,"everyone"); prefix="@everyone " end
         if v.discordUser~="" and v.discordUser:match("^%d+$") then table.insert(mentions.users,v.discordUser); prefix..="<@"..v.discordUser.."> " end
-        local body=Http:JSONEncode(event.data):sub(1,1600)
-        if event.kind=="stats" then
-            local elapsed=math.floor(event.data.elapsedSeconds or 0)
-            local lines={string.format("Session %02d:%02d:%02d",elapsed//3600,elapsed//60%60,elapsed%60)}
-            for index,resource in ipairs(event.data.resources or {}) do
-                if index>18 then table.insert(lines,"Additional resources are visible in the stats panel."); break end
-                table.insert(lines,string.format("%s · %.0f balance · +%.0f earned · ~%.0f earned/hr",resource.name or resource.id,resource.balance,resource.earned,resource.perHour))
-            end
-            body=table.concat(lines,"\n"):sub(1,1800)
-        end
-        local content=prefix.."Anime Champions X · "..event.kind.."\n"..body
+        local payload = {embeds = {event.embed}, allowed_mentions = mentions}
+        if prefix ~= "" then payload.content = prefix end
         local destination=self.address
         self.busy=true
         task.spawn(function()
             if state.destroyed then return end
-            local ok,response=pcall(send,{Url=destination,Method="POST",Headers={["Content-Type"]="application/json"},Body=Http:JSONEncode({content=content,allowed_mentions=mentions})})
+            local ok,response=pcall(function()
+                return send({Url=destination,Method="POST",Headers={["Content-Type"]="application/json"},Body=Http:JSONEncode(payload)})
+            end)
             if state.destroyed then return end
             self.busy=false
             if self.address ~= destination then return end
             local status = ok and type(response) == "table" and tonumber(response.StatusCode)
             if status and status>=200 and status<300 then self.message="Webhook delivered"; self.nextAt=os.clock()+1; return end
             event.attempts+=1
-            if (not status or status==429 or status>=500) and event.attempts<3 then
+            if status == 429 and event.attempts < 3 then
                 local delay=2^event.attempts
-                if status==429 then
-                    local decoded,body=pcall(Http.JSONDecode,Http,response.Body or "")
-                    if decoded and type(body.retry_after)=="number" then delay=math.clamp(body.retry_after,1,300) end
-                end
+                local decoded,body=pcall(Http.JSONDecode,Http,response.Body or "")
+                if decoded and type(body) == "table" and type(body.retry_after)=="number" then delay=math.clamp(body.retry_after,1,300) end
                 self.nextAt=os.clock()+delay
                 table.insert(self.queue,1,event)
                 self.message="Webhook retry queued"
-            else self.message="Webhook failed · "..tostring(status or "request error") end
+            elseif not status or status >= 500 then
+                self.message = "Webhook delivery unconfirmed"
+            else
+                self.message = "Webhook failed · " .. status
+            end
         end)
     end
     return self

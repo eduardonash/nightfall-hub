@@ -5546,6 +5546,12 @@ return Runs
 end
 bundled.LiveWebhook = function()
 local Http=game:GetService("HttpService")
+local R = game:GetService("ReplicatedStorage")
+local Items = require(R.Shared.ItemDefs)
+local Characters = require(R.Shared.CharacterDefs)
+local Rarities = require(R.Config.RarityConfig)
+local Raid = require(R.Config.RaidRun)
+local Format = bundled.WebhookFormat()
 local Webhook={}
 function Webhook.normalizeAddress(value)
     if type(value) ~= "string" then return nil end
@@ -5574,6 +5580,28 @@ function Webhook.new(state,settings)
     local self={queue={},seen={},busy=false,nextAt=0,message="Webhook off"}
     local environment = getgenv and getgenv() or {}
     local send=request or http_request or (http and http.request) or (syn and syn.request) or environment.request or environment.http_request
+    local info = {
+        item = function(id)
+            local item = Items.tryGet(id)
+            return item and item.displayName
+        end,
+        activity = function(result)
+            if type(result.activityId) ~= "string" then return nil end
+            if result.gamemodeId == "raid" then
+                local base, tier = Raid.parseActivityId(result.activityId)
+                if base then return Raid.getBase(base).displayName .. " · Tier " .. tostring(tier) end
+            end
+            return (result.activityId:gsub("_", " "):gsub("%f[%a]%l", string.upper)):sub(1, 160)
+        end,
+        champion = function(champion)
+            if type(champion) ~= "table" or not champion.id then return nil end
+            local definition = Characters.get(champion.id)
+            if definition and table.find(settings.values.summonRarities, definition.rarity) then
+                return definition.displayName, Rarities.getDisplayName(definition.rarity)
+            end
+            return nil
+        end,
+    }
     function self:setAddress(value)
         local address = Webhook.normalizeAddress(value)
         if self.address == address then return end
@@ -5587,16 +5615,11 @@ function Webhook.new(state,settings)
         if self.seen[key] or #self.queue>=30 then return end
         if not self.address then self.message="Enter a valid Discord webhook URL"; return end
         if type(send)~="function" then self.message="Executor HTTP requests unavailable"; return end
-        if kind=="summon" and not manual then
-            local Characters=require(game.ReplicatedStorage.Shared.CharacterDefs)
-            local eligible=false
-            for _,champion in ipairs(data) do
-                if champion.id and table.find(v.summonRarities,Characters.get(champion.id).rarity) then eligible=true end
-            end
-            if not eligible then return end
-        end
+        local ok, embed = pcall(Format.embed, kind, data, info)
+        if not ok then self.message = "Could not format webhook report"; return end
+        if not embed then return end
         self.seen[key]=true
-        table.insert(self.queue,{kind=kind,data=data,attempts=0,manual=manual})
+        table.insert(self.queue,{kind=kind,embed=embed,attempts=0,manual=manual})
         self.message="Webhook queued"
     end
     function self:tick(now)
@@ -5609,38 +5632,33 @@ function Webhook.new(state,settings)
         local prefix=""
         if v.everyone then table.insert(mentions.parse,"everyone"); prefix="@everyone " end
         if v.discordUser~="" and v.discordUser:match("^%d+$") then table.insert(mentions.users,v.discordUser); prefix..="<@"..v.discordUser.."> " end
-        local body=Http:JSONEncode(event.data):sub(1,1600)
-        if event.kind=="stats" then
-            local elapsed=math.floor(event.data.elapsedSeconds or 0)
-            local lines={string.format("Session %02d:%02d:%02d",elapsed//3600,elapsed//60%60,elapsed%60)}
-            for index,resource in ipairs(event.data.resources or {}) do
-                if index>18 then table.insert(lines,"Additional resources are visible in the stats panel."); break end
-                table.insert(lines,string.format("%s · %.0f balance · +%.0f earned · ~%.0f earned/hr",resource.name or resource.id,resource.balance,resource.earned,resource.perHour))
-            end
-            body=table.concat(lines,"\n"):sub(1,1800)
-        end
-        local content=prefix.."Anime Champions X · "..event.kind.."\n"..body
+        local payload = {embeds = {event.embed}, allowed_mentions = mentions}
+        if prefix ~= "" then payload.content = prefix end
         local destination=self.address
         self.busy=true
         task.spawn(function()
             if state.destroyed then return end
-            local ok,response=pcall(send,{Url=destination,Method="POST",Headers={["Content-Type"]="application/json"},Body=Http:JSONEncode({content=content,allowed_mentions=mentions})})
+            local ok,response=pcall(function()
+                return send({Url=destination,Method="POST",Headers={["Content-Type"]="application/json"},Body=Http:JSONEncode(payload)})
+            end)
             if state.destroyed then return end
             self.busy=false
             if self.address ~= destination then return end
             local status = ok and type(response) == "table" and tonumber(response.StatusCode)
             if status and status>=200 and status<300 then self.message="Webhook delivered"; self.nextAt=os.clock()+1; return end
             event.attempts+=1
-            if (not status or status==429 or status>=500) and event.attempts<3 then
+            if status == 429 and event.attempts < 3 then
                 local delay=2^event.attempts
-                if status==429 then
-                    local decoded,body=pcall(Http.JSONDecode,Http,response.Body or "")
-                    if decoded and type(body.retry_after)=="number" then delay=math.clamp(body.retry_after,1,300) end
-                end
+                local decoded,body=pcall(Http.JSONDecode,Http,response.Body or "")
+                if decoded and type(body) == "table" and type(body.retry_after)=="number" then delay=math.clamp(body.retry_after,1,300) end
                 self.nextAt=os.clock()+delay
                 table.insert(self.queue,1,event)
                 self.message="Webhook retry queued"
-            else self.message="Webhook failed · "..tostring(status or "request error") end
+            elseif not status or status >= 500 then
+                self.message = "Webhook delivery unconfirmed"
+            else
+                self.message = "Webhook failed · " .. status
+            end
         end)
     end
     return self
@@ -6652,6 +6670,90 @@ end
 return Overlay
 
 end
+bundled.WebhookFormat = function()
+local Format = {}
+
+local icons = {gold = "🪙", gems = "💎", raid_medal = "🏅"}
+
+local function number(value)
+    return (string.format("%.0f", tonumber(value) or 0):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+end
+
+local function duration(value)
+    local elapsed = math.max(0, math.floor(tonumber(value) or 0))
+    return string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
+end
+
+local function nameWithIcon(id, name)
+    return (icons[id] and icons[id] .. " " or "") .. (name or tostring(id))
+end
+
+function Format.embed(kind, data, info)
+    local embed = {color = 0xC99451, footer = {text = "Nightfall Hub · Anime Champions X"}}
+    if kind == "stats" then
+        embed.title = "Session Stats"
+        embed.description = "Session time **" .. duration(data.elapsedSeconds) .. "**"
+        local fields = {}
+        for index, resource in ipairs(data.resources or {}) do
+            if index > 18 then
+                table.insert(fields, {name = "More materials", value = string.format("%d more in the hub tracker", #data.resources - index + 1)})
+                break
+            end
+            table.insert(fields, {
+                name = nameWithIcon(resource.id, resource.name),
+                value = string.format("**%s** balance · **+%s** this session · **~%s/hr**",
+                    number(resource.balance), number(resource.earned), number(resource.perHour)),
+            })
+        end
+        if #fields > 0 then embed.fields = fields
+        else embed.description ..= "\nChoose Tracked Materials in Farm → Performance." end
+    elseif kind == "run" then
+        local mode = ({raid = "Raid", stage = "Mission", defense = "Defense"})[data.gamemodeId] or "Run"
+        embed.title = mode .. (({victory = " completed", defeat = " lost"})[data.status] or " ended")
+        if data.status == "defeat" then embed.color = 0xC26464 end
+        local activity = info.activity(data)
+        local details = {}
+        if activity then table.insert(details, activity) end
+        if type(data.clearTimeSeconds) == "number" then table.insert(details, "Duration **" .. duration(data.clearTimeSeconds) .. "**") end
+        if #details > 0 then embed.description = table.concat(details, " · ") end
+        local totals, order = {}, {}
+        for _, reward in ipairs(data.rewards or {}) do
+            if type(reward.amount) == "number" and reward.amount > 0 then
+                local id = reward.itemId or reward.kind or "Reward"
+                if not totals[id] then table.insert(order, id) end
+                totals[id] = (totals[id] or 0) + reward.amount
+            end
+        end
+        local lines = {}
+        for index, id in ipairs(order) do
+            if index > 10 then table.insert(lines, string.format("+%d more", #order - index + 1)); break end
+            table.insert(lines, nameWithIcon(id, info.item(id)) .. " · **+" .. number(totals[id]) .. "**")
+        end
+        embed.fields = {{name = "Rewards", value = #lines > 0 and table.concat(lines, "\n") or "None recorded"}}
+    elseif kind == "summon" then
+        embed.title = "Rare Summons"
+        local lines = {}
+        for _, champion in ipairs(data) do
+            local label, rarity = info.champion(champion)
+            if label then
+                if #lines == 10 then table.insert(lines, "More summons in-game"); break end
+                table.insert(lines, "**" .. label .. "** · " .. rarity .. (champion.shiny and " · Shiny" or ""))
+            end
+        end
+        if #lines == 0 then return nil end
+        embed.description = table.concat(lines, "\n")
+    elseif kind == "test" then
+        embed.title = "Webhook Test"
+        embed.description = "Nightfall Hub is connected."
+    else
+        return nil
+    end
+    return embed
+end
+
+return Format
+
+end
 -- Bundled by build-live.ps1. Auto Farm directly controls execution.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6728,7 +6830,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.2", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.3", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
