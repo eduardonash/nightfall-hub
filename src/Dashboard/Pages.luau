@@ -30,6 +30,8 @@ return {
 			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
 			slider("fpsCap", "FPS Limit", 0, 240, 0, "Zero leaves the FPS cap alone. Other values require executor support."),
 			toggle("disable3D", "Disable 3D Rendering", false, "Hide the 3D world while keeping the hub visible."),
+			toggle("blackOverlay", "Black Screen Overlay", false, "Show session stats on a black screen. Show Game restores your view."),
+			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),
 			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
 		} },
 		{ "World Bosses", 1, {

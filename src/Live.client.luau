@@ -49,7 +49,6 @@ for _,page in ipairs(Pages) do
     if page.name=="Webhook" then
         table.insert(page.sections,{"Stats Tracker",1,{
             {id="showTracker",name="Show Stats Panel",kind="Toggle",default=true},
-            {id="statsResources",name="Tracked Resources",kind="Dropdown",catalog="statsResources",multi=true,default={"gold","gems"},info="Wallet balances and estimated earnings per hour from observed inventory gains."},
             {id="statsWebhook",name="Send Stats Reports",kind="Toggle",default=false},
             {id="statsInterval",name="Report Interval",kind="Slider",min=60,max=3600,default=300,info="Seconds between Discord reports. Enable Webhook must also be on."},
             {id="sendStats",name="Send Stats Now",kind="Button"},
@@ -75,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.4.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.5.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -219,7 +218,7 @@ local function map(value, items, reverse)
     end
     return result
 end
-local capacityLabel
+local capacityLabel, updateView
 local function sync()
     syncing = true
     if capacityLabel then
@@ -246,6 +245,7 @@ local function sync()
     for _,item in ipairs(catalogs.cards) do labels[item.id]=item.label end
     for id, order in pairs(orders) do order:set(settings.values[id], id=="cards" and labels or {}) end
     syncing = false
+    if updateView then updateView() end
 end
 local connected = { summon=true, banner=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
     repair=true, repairs=true, offers=true, buy=true, keepGold=true,
@@ -344,6 +344,7 @@ for _, page in ipairs(Pages) do
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
                     if field.id == "farm" then applyFarmToggle(value) end
+                    if updateView and (field.id == "disable3D" or field.id == "blackOverlay" or field.id == "mobileSafe") then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
@@ -361,14 +362,38 @@ local Performance = bundled.Performance()
 local lighting = game:GetService("Lighting")
 local input = game:GetService("UserInputService")
 local optimizer, performanceKey, performanceError
-local performanceBusy, renderDisabled, renderRequested, renderWarning = false, false, false, nil
+local performanceBusy = false
+local rendering = bundled.Rendering().new(function(enabled) return RunService:Set3dRenderingEnabled(enabled) end)
 
-local function setRenderingDisabled(disabled)
-    if renderDisabled == disabled then return true end
-    local ok = pcall(function() RunService:Set3dRenderingEnabled(not disabled) end)
-    if ok then renderDisabled = disabled end
-    return ok
+updateView = function(force)
+    local values = settings.values
+    local safe = values.mobileSafe and input.TouchEnabled
+    rendering:update(values.disable3D and not safe, os.clock(), force)
+    tracker:setGameView(values.blackOverlay, rendering.disabled or rendering.uncertain)
+
+    local warning
+    if rendering.uncertain then
+        if rendering.attempts < 3 then warning = "Retrying 3D rendering…"
+        elseif rendering.requested then warning = "Could not disable 3D rendering"
+        else warning = "Could not restore 3D · try Show Game again" end
+    end
+    performanceStatus:SetText(warning or performanceError or (optimizer and optimizer.warning)
+        or (safe and "Mobile Safe Mode active")
+        or (rendering.disabled and "3D rendering off")
+        or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
+        or (optimizer and "Boost FPS active") or "Off")
 end
+
+tracker:onShowGame(function()
+    settings.values.blackOverlay = false
+    settings.values.disable3D = false
+    updateView(true)
+    local wasSyncing = syncing
+    syncing = true
+    controls.blackOverlay:Set(false)
+    controls.disable3D:Set(false)
+    syncing = wasSyncing
+end)
 
 local function updatePerformance()
     if performanceBusy then return end
@@ -391,16 +416,7 @@ local function updatePerformance()
             end
         end
 
-        local requested = values.disable3D and not mobileSafe
-        if requested ~= renderRequested then
-            renderRequested = requested
-            renderWarning = not setRenderingDisabled(requested) and "3D rendering control unavailable" or nil
-        end
         if optimizer then optimizer:step() end
-        performanceStatus:SetText(performanceError or renderWarning or (optimizer and optimizer.warning)
-            or (mobileSafe and "Mobile Safe Mode active")
-            or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
-            or (renderDisabled and "3D rendering off") or (optimizer and "Boost FPS active") or "Off")
     end)
     if not ok then
         if optimizer then pcall(optimizer.destroy, optimizer); optimizer = nil end
@@ -417,7 +433,12 @@ function state.unload()
     stop()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
-    setRenderingDisabled(false)
+    rendering:update(false, os.clock(), true)
+    for _ = 1, 2 do
+        if not rendering.uncertain then break end
+        task.wait(0.1)
+        rendering:update(false, os.clock(), true)
+    end
     while performanceBusy do task.wait() end
     if optimizer then optimizer:destroy(); optimizer = nil end
     controllers:destroy()
@@ -573,6 +594,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if not state.destroyed then guard:update(now) end
     if now < nextTick or state.destroyed then return end
     nextTick = now + 0.4
+    updateView()
     updatePerformance()
     if state.destroyed then return end
     local ok, message = xpcall(function()
@@ -608,6 +630,7 @@ end
 state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
+    if id == "disable3D" or id == "blackOverlay" or id == "mobileSafe" then updateView(true) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" then target=nil end

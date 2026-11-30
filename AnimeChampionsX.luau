@@ -4427,6 +4427,8 @@ return {
 			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
 			slider("fpsCap", "FPS Limit", 0, 240, 0, "Zero leaves the FPS cap alone. Other values require executor support."),
 			toggle("disable3D", "Disable 3D Rendering", false, "Hide the 3D world while keeping the hub visible."),
+			toggle("blackOverlay", "Black Screen Overlay", false, "Show session stats on a black screen. Show Game restores your view."),
+			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),
 			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
 		} },
 		{ "World Bosses", 1, {
@@ -5810,13 +5812,40 @@ function Stats.new(state, settings, Model, webhook)
     gui.DisplayOrder = 80
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+    local backdrop = Instance.new("Frame")
+    backdrop.Name = "BlackScreen"
+    backdrop.Size = UDim2.fromScale(1, 1)
+    backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
+    backdrop.BorderSizePixel = 0
+    backdrop.Active = true
+    backdrop.Visible = false
+    backdrop.Parent = gui
     local panel = Instance.new("Frame")
     panel.Name = "Tracker"
     panel.Position = UDim2.fromOffset(18, 90)
     panel.Size = UDim2.fromOffset(panelWidth, headerHeight + cardHeight + 12)
     panel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
     panel.BorderSizePixel = 0
+    panel.ZIndex = 2
     panel.Parent = gui
+    local scale = Instance.new("UIScale")
+    scale.Parent = panel
+    local showGame = Instance.new("TextButton")
+    showGame.Name = "ShowGame"
+    showGame.AnchorPoint = Vector2.new(1, 0)
+    showGame.Position = UDim2.new(1, -16, 0, 50)
+    showGame.Size = UDim2.fromOffset(120, 36)
+    showGame.Text = "Show Game"
+    showGame.Font = Enum.Font.GothamMedium
+    showGame.TextSize = 14
+    showGame.TextColor3 = Color3.fromRGB(231, 234, 239)
+    showGame.BackgroundColor3 = Color3.fromRGB(31, 34, 40)
+    showGame.ZIndex = 3
+    showGame.Visible = false
+    showGame.Parent = gui
+    local buttonCorner = Instance.new("UICorner")
+    buttonCorner.CornerRadius = UDim.new(0, 8)
+    buttonCorner.Parent = showGame
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = panel
@@ -5847,10 +5876,11 @@ function Stats.new(state, settings, Model, webhook)
     grid.CellPadding = UDim2.fromOffset(gap, gap)
     grid.CellSize = UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
     grid.Parent = scroll
-    local empty = label(panel, "Choose resources in Webhook · Stats Tracker", UDim2.fromOffset(12, headerHeight), UDim2.new(1, -24, 0, 24))
+    local empty = label(panel, "Choose Tracked Materials in Farm → Performance", UDim2.fromOffset(12, headerHeight), UDim2.new(1, -24, 0, 24))
     empty.TextColor3 = muted
     empty.Visible = false
     local drag, dragInput, startInput, startPosition
+    local floatingPosition = panel.Position
     local function clampPosition(x, y)
         local camera = workspace.CurrentCamera
         local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
@@ -5859,10 +5889,33 @@ function Stats.new(state, settings, Model, webhook)
     function self:setPosition(value)
         if type(value) ~= "table" or type(value.x) ~= "number" or type(value.y) ~= "number" or value.x ~= value.x or value.y ~= value.y then return end
         local x, y = clampPosition(value.x, value.y)
-        panel.Position = UDim2.fromOffset(x, y)
+        floatingPosition = UDim2.fromOffset(x, y)
+        if not backdrop.Visible then panel.Position = floatingPosition end
     end
-    function self:position() return { x = panel.Position.X.Offset, y = panel.Position.Y.Offset } end
+    function self:position() return { x = floatingPosition.X.Offset, y = floatingPosition.Y.Offset } end
+    function self:onShowGame(callback)
+        table.insert(connections, showGame.Activated:Connect(callback))
+    end
+    function self:setGameView(black, needsRestore)
+        if backdrop.Visible ~= black then
+            backdrop.Visible = black
+            drag = false
+            panel.AnchorPoint = black and Vector2.new(0.5, 0.5) or Vector2.zero
+            panel.Position = black and UDim2.fromScale(0.5, 0.55) or floatingPosition
+            local viewport = gui.AbsoluteSize
+            scale.Scale = black and math.clamp((viewport.X - 24) / panelWidth, 0.5, 1) or 1
+            gui.IgnoreGuiInset = black
+        end
+        showGame.Visible = black or needsRestore
+        gui.DisplayOrder = showGame.Visible and 1100 or 80
+        panel.Visible = black or settings.values.showTracker
+        gui.Enabled = panel.Visible or showGame.Visible
+    end
+    table.insert(connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        if backdrop.Visible then scale.Scale = math.clamp((gui.AbsoluteSize.X - 24) / panelWidth, 0.5, 1) end
+    end))
     table.insert(connections, title.InputBegan:Connect(function(input)
+        if backdrop.Visible then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             drag, dragInput, startInput, startPosition = true, input, input.Position, panel.Position
         end
@@ -5893,13 +5946,14 @@ function Stats.new(state, settings, Model, webhook)
         webhook:enqueue("stats", self:snapshot(os.clock()), "stats/" .. self.reportSequence, manual)
     end
     function self:tick(now)
-        gui.Enabled = settings.values.showTracker
+        panel.Visible = backdrop.Visible or settings.values.showTracker
+        gui.Enabled = panel.Visible or showGame.Visible
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)
         if not balances then return end
         if not self.model then self.model = Model.new(balances, now) else self.model:sample(balances) end
-        if gui.Enabled then
+        if panel.Visible then
             local snapshot = self:snapshot(now)
             local selected = {}
             for index, resource in ipairs(snapshot.resources) do
@@ -5951,7 +6005,7 @@ function Stats.new(state, settings, Model, webhook)
             panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
             local elapsed = math.floor(snapshot.elapsedSeconds)
             timer.Text = string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
-            self:setPosition(self:position())
+            if not backdrop.Visible then self:setPosition(self:position()) end
         end
         if settings.values.statsWebhook and settings.values.webhook then
             if now - self.lastReport >= settings.values.statsInterval then self:send(false); self.lastReport = now end
@@ -6283,6 +6337,35 @@ end
 return Performance
 
 end
+bundled.Rendering = function()
+local Rendering = {}
+
+function Rendering.new(setEnabled)
+    local self = {disabled = false, requested = false, uncertain = false, attempts = 0, retryAt = 0}
+
+    function self:update(disabled, now, force)
+        if disabled ~= self.requested or force then
+            self.requested, self.attempts, self.retryAt = disabled, 0, 0
+        end
+        if self.disabled == disabled and not self.uncertain then return end
+        if self.attempts >= 3 or now < self.retryAt then return end
+
+        local ok, result = pcall(setEnabled, not disabled)
+        if ok and result ~= false then
+            self.disabled, self.uncertain, self.attempts = disabled, false, 0
+        else
+            self.uncertain = true
+            self.attempts += 1
+            self.retryAt = now + 0.5
+        end
+    end
+
+    return self
+end
+
+return Rendering
+
+end
 -- Bundled by build-live.ps1. Auto Farm directly controls execution.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6334,7 +6417,6 @@ for _,page in ipairs(Pages) do
     if page.name=="Webhook" then
         table.insert(page.sections,{"Stats Tracker",1,{
             {id="showTracker",name="Show Stats Panel",kind="Toggle",default=true},
-            {id="statsResources",name="Tracked Resources",kind="Dropdown",catalog="statsResources",multi=true,default={"gold","gems"},info="Wallet balances and estimated earnings per hour from observed inventory gains."},
             {id="statsWebhook",name="Send Stats Reports",kind="Toggle",default=false},
             {id="statsInterval",name="Report Interval",kind="Slider",min=60,max=3600,default=300,info="Seconds between Discord reports. Enable Webhook must also be on."},
             {id="sendStats",name="Send Stats Now",kind="Button"},
@@ -6360,7 +6442,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.4.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.5.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6504,7 +6586,7 @@ local function map(value, items, reverse)
     end
     return result
 end
-local capacityLabel
+local capacityLabel, updateView
 local function sync()
     syncing = true
     if capacityLabel then
@@ -6531,6 +6613,7 @@ local function sync()
     for _,item in ipairs(catalogs.cards) do labels[item.id]=item.label end
     for id, order in pairs(orders) do order:set(settings.values[id], id=="cards" and labels or {}) end
     syncing = false
+    if updateView then updateView() end
 end
 local connected = { summon=true, banner=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
     repair=true, repairs=true, offers=true, buy=true, keepGold=true,
@@ -6629,6 +6712,7 @@ for _, page in ipairs(Pages) do
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
                     if field.id == "farm" then applyFarmToggle(value) end
+                    if updateView and (field.id == "disable3D" or field.id == "blackOverlay" or field.id == "mobileSafe") then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
@@ -6646,14 +6730,38 @@ local Performance = bundled.Performance()
 local lighting = game:GetService("Lighting")
 local input = game:GetService("UserInputService")
 local optimizer, performanceKey, performanceError
-local performanceBusy, renderDisabled, renderRequested, renderWarning = false, false, false, nil
+local performanceBusy = false
+local rendering = bundled.Rendering().new(function(enabled) return RunService:Set3dRenderingEnabled(enabled) end)
 
-local function setRenderingDisabled(disabled)
-    if renderDisabled == disabled then return true end
-    local ok = pcall(function() RunService:Set3dRenderingEnabled(not disabled) end)
-    if ok then renderDisabled = disabled end
-    return ok
+updateView = function(force)
+    local values = settings.values
+    local safe = values.mobileSafe and input.TouchEnabled
+    rendering:update(values.disable3D and not safe, os.clock(), force)
+    tracker:setGameView(values.blackOverlay, rendering.disabled or rendering.uncertain)
+
+    local warning
+    if rendering.uncertain then
+        if rendering.attempts < 3 then warning = "Retrying 3D rendering…"
+        elseif rendering.requested then warning = "Could not disable 3D rendering"
+        else warning = "Could not restore 3D · try Show Game again" end
+    end
+    performanceStatus:SetText(warning or performanceError or (optimizer and optimizer.warning)
+        or (safe and "Mobile Safe Mode active")
+        or (rendering.disabled and "3D rendering off")
+        or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
+        or (optimizer and "Boost FPS active") or "Off")
 end
+
+tracker:onShowGame(function()
+    settings.values.blackOverlay = false
+    settings.values.disable3D = false
+    updateView(true)
+    local wasSyncing = syncing
+    syncing = true
+    controls.blackOverlay:Set(false)
+    controls.disable3D:Set(false)
+    syncing = wasSyncing
+end)
 
 local function updatePerformance()
     if performanceBusy then return end
@@ -6676,16 +6784,7 @@ local function updatePerformance()
             end
         end
 
-        local requested = values.disable3D and not mobileSafe
-        if requested ~= renderRequested then
-            renderRequested = requested
-            renderWarning = not setRenderingDisabled(requested) and "3D rendering control unavailable" or nil
-        end
         if optimizer then optimizer:step() end
-        performanceStatus:SetText(performanceError or renderWarning or (optimizer and optimizer.warning)
-            or (mobileSafe and "Mobile Safe Mode active")
-            or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
-            or (renderDisabled and "3D rendering off") or (optimizer and "Boost FPS active") or "Off")
     end)
     if not ok then
         if optimizer then pcall(optimizer.destroy, optimizer); optimizer = nil end
@@ -6702,7 +6801,12 @@ function state.unload()
     stop()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
-    setRenderingDisabled(false)
+    rendering:update(false, os.clock(), true)
+    for _ = 1, 2 do
+        if not rendering.uncertain then break end
+        task.wait(0.1)
+        rendering:update(false, os.clock(), true)
+    end
     while performanceBusy do task.wait() end
     if optimizer then optimizer:destroy(); optimizer = nil end
     controllers:destroy()
@@ -6858,6 +6962,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if not state.destroyed then guard:update(now) end
     if now < nextTick or state.destroyed then return end
     nextTick = now + 0.4
+    updateView()
     updatePerformance()
     if state.destroyed then return end
     local ok, message = xpcall(function()
@@ -6893,6 +6998,7 @@ end
 state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
+    if id == "disable3D" or id == "blackOverlay" or id == "mobileSafe" then updateView(true) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" then target=nil end
