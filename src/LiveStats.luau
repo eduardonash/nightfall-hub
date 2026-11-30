@@ -150,17 +150,21 @@ function Stats.new(state, settings, Model, webhook)
                     icon.Parent = frame
                     row = {
                         frame = frame,
-                        balance = label(frame, "", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 26)),
-                        rate = label(frame, "", UDim2.fromOffset(10, 68), UDim2.new(1, -20, 0, 20)),
+                        balance = label(frame, "", UDim2.fromOffset(10, 34), UDim2.new(1, -20, 0, 26)),
+                        earned = label(frame, "", UDim2.fromOffset(10, 62), UDim2.new(1, -20, 0, 15)),
+                        rate = label(frame, "", UDim2.fromOffset(10, 77), UDim2.new(1, -20, 0, 15)),
                     }
                     label(frame, resource.name, UDim2.fromOffset(39, 8), UDim2.new(1, -47, 0, 24))
                     row.balance.TextSize = 22
                     row.balance.Font = Enum.Font.GothamBold
-                    row.rate.TextColor3 = accent
+                    row.earned.TextColor3 = accent
+                    row.rate.TextColor3 = muted
+                    row.rate.TextSize = 11
                     rows[resource.id] = row
                 end
                 row.frame.LayoutOrder = index
                 row.balance.Text = compact(resource.balance)
+                row.earned.Text = "+" .. compact(resource.earned) .. " this session"
                 row.rate.Text = "~" .. compact(resource.perHour) .. " earned/hr"
             end
             for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
