@@ -26,4 +26,10 @@ prefs.values={}
 assert(prefs:set('pulls',25,{}) and prefs.values.pulls==25)
 prefs.fields.pulls.max=10
 assert(prefs:set('pulls',25,{}) and prefs.values.pulls==10)
+prefs:restore({fpsCap=50}, {}, {})
+assert(prefs.values.limitFPS and prefs.values.fpsCap==50)
+prefs:restore({fpsCap=50,limitFPS=false}, {}, {})
+assert(not prefs.values.limitFPS and prefs.values.fpsCap==50)
+prefs:restore({fpsCap=0}, {}, {})
+assert(not prefs.values.limitFPS and prefs.values.fpsCap==30)
 print('Dynamic summon settings and native-rule lineup planning checks passed')

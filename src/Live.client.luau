@@ -74,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.5.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.6.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -105,10 +105,12 @@ local function enemies()
         local available=not requireTargetable or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
         if member and summary.centroid and inArea and available and teams.areEntitiesHostile(entity, member) then
             local character = world:get(member, components.Character)
-            local health,level=0,0
+            local health,level,remaining=0,0,0
             local special=false
             for _,activeMember in ipairs(summary.members) do
-                health+=math.max(0,world:get(activeMember,components.CurrentHealth) or 0)
+                local memberHealth = world:get(activeMember, components.CurrentHealth)
+                health += math.max(0, memberHealth or 0)
+                if memberHealth == nil or memberHealth > 0 then remaining += 1 end
                 level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
                 local memberCharacter=world:get(activeMember,components.Character)
                 if memberCharacter and Targeting.isSpecial(characterDefs.get(memberCharacter),characterDefs.ENEMY_RANK_LADDER.champion.powerRank,world:has(activeMember,components.OverworldBoss)) then special=true end
@@ -122,6 +124,7 @@ local function enemies()
                 special=special,
                 level = level,
                 health = health,
+                remaining = remaining,
                 shiny = world:has(member, components.Shiny),
             })
         end
@@ -186,6 +189,7 @@ end
 local function stop()
     state.running = false
     state.active = nil
+    state.enemiesLeft = 0
     target = nil
     zones:reset()
     settings.values.farm = false
@@ -364,12 +368,27 @@ local input = game:GetService("UserInputService")
 local optimizer, performanceKey, performanceError
 local performanceBusy = false
 local rendering = bundled.Rendering().new(function(enabled) return RunService:Set3dRenderingEnabled(enabled) end)
+local itemDefs = require(ReplicatedStorage.Shared.ItemDefs)
+local function showGame()
+    local wasSyncing = syncing
+    syncing = true
+    settings.values.blackOverlay = false
+    settings.values.disable3D = false
+    controls.blackOverlay:Set(false)
+    controls.disable3D:Set(false)
+    syncing = wasSyncing
+    updateView(true)
+end
+local overlay = bundled.FarmOverlay().new(player, showGame, function(id)
+    local item = itemDefs.get(id)
+    return item.displayName, item.icon
+end)
 
 updateView = function(force)
     local values = settings.values
     local safe = values.mobileSafe and input.TouchEnabled
     rendering:update(values.disable3D and not safe, os.clock(), force)
-    tracker:setGameView(values.blackOverlay, rendering.disabled or rendering.uncertain)
+    overlay:setView(values.blackOverlay, rendering.disabled or rendering.uncertain)
 
     local warning
     if rendering.uncertain then
@@ -384,24 +403,13 @@ updateView = function(force)
         or (optimizer and "Boost FPS active") or "Off")
 end
 
-tracker:onShowGame(function()
-    settings.values.blackOverlay = false
-    settings.values.disable3D = false
-    updateView(true)
-    local wasSyncing = syncing
-    syncing = true
-    controls.blackOverlay:Set(false)
-    controls.disable3D:Set(false)
-    syncing = wasSyncing
-end)
-
 local function updatePerformance()
     if performanceBusy then return end
     performanceBusy = true
     local ok, message = pcall(function()
         local values = settings.values
         local mobileSafe = values.mobileSafe and input.TouchEnabled
-        local limit = mobileSafe and 0 or values.fpsCap
+        local limit = not mobileSafe and values.limitFPS and values.fpsCap or 0
         local key = tostring(values.boostFPS) .. "/" .. limit .. "/" .. tostring(mobileSafe)
         if key ~= performanceKey then
             performanceKey, performanceError = key, nil
@@ -444,6 +452,7 @@ function state.unload()
     controllers:destroy()
     zones:clear()
     tracker:destroy()
+    overlay:destroy()
     unloadUI(ui)
     if environment.AnimeChampionsDashboard == state then environment.AnimeChampionsDashboard = nil end
 end
@@ -480,6 +489,7 @@ local function castAbilities(now)
 end
 local function tick(now)
     if syncing then return end
+    state.enemiesLeft = 0
     local mode = fusion.peek(globals.GamemodeId)
     local worldId = mode == "overworld" and LiveGame.world() or nil
     zones:show(worldId)
@@ -557,7 +567,10 @@ local function tick(now)
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
         if useZones or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
-            if useZones or enemy.distance < 1000 then table.insert(candidates, enemy) end
+            if useZones or enemy.distance < 1000 then
+                table.insert(candidates, enemy)
+                state.enemiesLeft += enemy.remaining
+            end
         end
     end
     table.sort(candidates, function(a,b)
@@ -574,6 +587,7 @@ local function tick(now)
     end
     state.active = "Auto Farm"
     local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    state.overlayActivity = activity .. " · " .. enemy.label
     status:SetText(activity .. " · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
     if enemy.distance > 12 then
         local destination = enemy.position + Vector3.new(0, 3, 8)
@@ -588,6 +602,7 @@ local function tick(now)
         if serverId then network.EngagePack:FireServer(serverId); lastOrder = now end
     end
 end
+local nextOverlay = 0
 syncing = false
 heartbeat = RunService.Heartbeat:Connect(function()
     local now = os.clock()
@@ -599,6 +614,12 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if state.destroyed then return end
     local ok, message = xpcall(function()
         tracker:tick(now)
+        if overlay:isVisible() and now >= nextOverlay then
+            local activity = state.enemiesLeft > 0 and state.overlayActivity
+                or (state.running and "Waiting for enemies" or "Auto Farm idle")
+            overlay:update(activity, state.enemiesLeft, tracker:snapshot(now))
+            nextOverlay = now + 1
+        end
         webhook:tick(now)
         if now < cooldown then status:SetText(state.error or "Retry cooldown"); return end
         tick(now)

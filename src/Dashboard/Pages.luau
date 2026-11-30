@@ -28,7 +28,8 @@ return {
 		} },
 		{ "Performance", 1, {
 			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
-			slider("fpsCap", "FPS Limit", 0, 240, 0, "Zero leaves the FPS cap alone. Other values require executor support."),
+			toggle("limitFPS", "Enable FPS Limit", false, "Apply the chosen cap. Turning this off keeps your chosen number."),
+			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
 			toggle("disable3D", "Disable 3D Rendering", false, "Hide the 3D world while keeping the hub visible."),
 			toggle("blackOverlay", "Black Screen Overlay", false, "Show session stats on a black screen. Show Game restores your view."),
 			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),

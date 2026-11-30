@@ -37,40 +37,13 @@ function Stats.new(state, settings, Model, webhook)
     gui.DisplayOrder = 80
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-    local backdrop = Instance.new("Frame")
-    backdrop.Name = "BlackScreen"
-    backdrop.Size = UDim2.fromScale(1, 1)
-    backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
-    backdrop.BorderSizePixel = 0
-    backdrop.Active = true
-    backdrop.Visible = false
-    backdrop.Parent = gui
     local panel = Instance.new("Frame")
     panel.Name = "Tracker"
     panel.Position = UDim2.fromOffset(18, 90)
     panel.Size = UDim2.fromOffset(panelWidth, headerHeight + cardHeight + 12)
     panel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
     panel.BorderSizePixel = 0
-    panel.ZIndex = 2
     panel.Parent = gui
-    local scale = Instance.new("UIScale")
-    scale.Parent = panel
-    local showGame = Instance.new("TextButton")
-    showGame.Name = "ShowGame"
-    showGame.AnchorPoint = Vector2.new(1, 0)
-    showGame.Position = UDim2.new(1, -16, 0, 50)
-    showGame.Size = UDim2.fromOffset(120, 36)
-    showGame.Text = "Show Game"
-    showGame.Font = Enum.Font.GothamMedium
-    showGame.TextSize = 14
-    showGame.TextColor3 = Color3.fromRGB(231, 234, 239)
-    showGame.BackgroundColor3 = Color3.fromRGB(31, 34, 40)
-    showGame.ZIndex = 3
-    showGame.Visible = false
-    showGame.Parent = gui
-    local buttonCorner = Instance.new("UICorner")
-    buttonCorner.CornerRadius = UDim.new(0, 8)
-    buttonCorner.Parent = showGame
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = panel
@@ -105,7 +78,6 @@ function Stats.new(state, settings, Model, webhook)
     empty.TextColor3 = muted
     empty.Visible = false
     local drag, dragInput, startInput, startPosition
-    local floatingPosition = panel.Position
     local function clampPosition(x, y)
         local camera = workspace.CurrentCamera
         local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
@@ -114,33 +86,10 @@ function Stats.new(state, settings, Model, webhook)
     function self:setPosition(value)
         if type(value) ~= "table" or type(value.x) ~= "number" or type(value.y) ~= "number" or value.x ~= value.x or value.y ~= value.y then return end
         local x, y = clampPosition(value.x, value.y)
-        floatingPosition = UDim2.fromOffset(x, y)
-        if not backdrop.Visible then panel.Position = floatingPosition end
+        panel.Position = UDim2.fromOffset(x, y)
     end
-    function self:position() return { x = floatingPosition.X.Offset, y = floatingPosition.Y.Offset } end
-    function self:onShowGame(callback)
-        table.insert(connections, showGame.Activated:Connect(callback))
-    end
-    function self:setGameView(black, needsRestore)
-        if backdrop.Visible ~= black then
-            backdrop.Visible = black
-            drag = false
-            panel.AnchorPoint = black and Vector2.new(0.5, 0.5) or Vector2.zero
-            panel.Position = black and UDim2.fromScale(0.5, 0.55) or floatingPosition
-            local viewport = gui.AbsoluteSize
-            scale.Scale = black and math.clamp((viewport.X - 24) / panelWidth, 0.5, 1) or 1
-            gui.IgnoreGuiInset = black
-        end
-        showGame.Visible = black or needsRestore
-        gui.DisplayOrder = showGame.Visible and 1100 or 80
-        panel.Visible = black or settings.values.showTracker
-        gui.Enabled = panel.Visible or showGame.Visible
-    end
-    table.insert(connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        if backdrop.Visible then scale.Scale = math.clamp((gui.AbsoluteSize.X - 24) / panelWidth, 0.5, 1) end
-    end))
+    function self:position() return { x = panel.Position.X.Offset, y = panel.Position.Y.Offset } end
     table.insert(connections, title.InputBegan:Connect(function(input)
-        if backdrop.Visible then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             drag, dragInput, startInput, startPosition = true, input, input.Position, panel.Position
         end
@@ -171,14 +120,13 @@ function Stats.new(state, settings, Model, webhook)
         webhook:enqueue("stats", self:snapshot(os.clock()), "stats/" .. self.reportSequence, manual)
     end
     function self:tick(now)
-        panel.Visible = backdrop.Visible or settings.values.showTracker
-        gui.Enabled = panel.Visible or showGame.Visible
+        gui.Enabled = settings.values.showTracker and not settings.values.blackOverlay
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)
         if not balances then return end
         if not self.model then self.model = Model.new(balances, now) else self.model:sample(balances) end
-        if panel.Visible then
+        if gui.Enabled then
             local snapshot = self:snapshot(now)
             local selected = {}
             for index, resource in ipairs(snapshot.resources) do
@@ -230,7 +178,7 @@ function Stats.new(state, settings, Model, webhook)
             panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
             local elapsed = math.floor(snapshot.elapsedSeconds)
             timer.Text = string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
-            if not backdrop.Visible then self:setPosition(self:position()) end
+            self:setPosition(self:position())
         end
         if settings.values.statsWebhook and settings.values.webhook then
             if now - self.lastReport >= settings.values.statsInterval then self:send(false); self.lastReport = now end
