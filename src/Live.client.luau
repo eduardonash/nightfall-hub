@@ -49,7 +49,7 @@ for _,page in ipairs(Pages) do
     if page.name=="Webhook" then
         table.insert(page.sections,{"Stats Tracker",1,{
             {id="showTracker",name="Show Stats Panel",kind="Toggle",default=true},
-            {id="statsResources",name="Tracked Resources",kind="Dropdown",catalog="statsResources",multi=true,default={"gold","gems"},info="Balances and net inventory change per hour since the session started."},
+            {id="statsResources",name="Tracked Resources",kind="Dropdown",catalog="statsResources",multi=true,default={"gold","gems"},info="Wallet balances and estimated earnings per hour from observed inventory gains."},
             {id="statsWebhook",name="Send Stats Reports",kind="Toggle",default=false},
             {id="statsInterval",name="Report Interval",kind="Slider",min=60,max=3600,default=300,info="Seconds between Discord reports. Enable Webhook must also be on."},
             {id="sendStats",name="Send Stats Now",kind="Button"},
@@ -75,7 +75,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.3.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.3.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)

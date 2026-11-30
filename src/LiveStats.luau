@@ -4,6 +4,9 @@ local Fusion = require(game.ReplicatedStorage.Packages.Fusion)
 local Data = require(game.ReplicatedStorage.Client.services.ClientDataService).Fusion
 local Items = require(game.ReplicatedStorage.Shared.ItemDefs)
 local Stats = {}
+local panelWidth, cardHeight, gap, headerHeight = 336, 98, 8, 42
+local muted = Color3.fromRGB(163, 172, 188)
+local accent = Color3.fromRGB(255, 179, 91)
 
 local function compact(value)
     local magnitude = math.abs(value)
@@ -37,7 +40,7 @@ function Stats.new(state, settings, Model, webhook)
     local panel = Instance.new("Frame")
     panel.Name = "Tracker"
     panel.Position = UDim2.fromOffset(18, 90)
-    panel.Size = UDim2.fromOffset(336, 136)
+    panel.Size = UDim2.fromOffset(panelWidth, headerHeight + cardHeight + 12)
     panel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
     panel.BorderSizePixel = 0
     panel.Parent = gui
@@ -48,35 +51,32 @@ function Stats.new(state, settings, Model, webhook)
     border.Color = Color3.fromRGB(76, 81, 91)
     border.Thickness = 1
     border.Parent = panel
-    local title = label(panel, "Session Stats", UDim2.fromOffset(12, 0), UDim2.new(1, -24, 0, 32))
-    title.Font = Enum.Font.GothamMedium
+    local title = label(panel, "Session Stats", UDim2.fromOffset(12, 0), UDim2.new(1, -24, 0, headerHeight))
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 14
     title.Active = true
-    local rule = Instance.new("Frame")
-    rule.Position = UDim2.fromOffset(12, 32)
-    rule.Size = UDim2.new(1, -24, 0, 1)
-    rule.BackgroundColor3 = Color3.fromRGB(255, 143, 24)
-    rule.BorderSizePixel = 0
-    rule.Parent = panel
-    label(panel, "Resource", UDim2.fromOffset(12, 37), UDim2.fromOffset(125, 18))
-    label(panel, "Balance", UDim2.fromOffset(142, 37), UDim2.fromOffset(75, 18), Enum.TextXAlignment.Right)
-    label(panel, "Net / hr", UDim2.fromOffset(222, 37), UDim2.fromOffset(98, 18), Enum.TextXAlignment.Right)
+    local timer = label(panel, "00:00:00", UDim2.new(1, -112, 0, 0), UDim2.fromOffset(100, headerHeight), Enum.TextXAlignment.Right)
+    timer.TextColor3 = muted
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Position = UDim2.fromOffset(12, 59)
-    scroll.Size = UDim2.new(1, -24, 0, 48)
+    scroll.Position = UDim2.fromOffset(12, headerHeight)
+    scroll.Size = UDim2.new(1, -24, 0, cardHeight)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
     scroll.ScrollBarThickness = 3
+    scroll.VerticalScrollBarInset = Enum.ScrollBarInset.Always
     scroll.ScrollingDirection = Enum.ScrollingDirection.Y
     scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     scroll.CanvasSize = UDim2.new()
     scroll.Parent = panel
-    local list = Instance.new("UIListLayout")
-    list.SortOrder = Enum.SortOrder.LayoutOrder
-    list.Padding = UDim.new(0, 2)
-    list.Parent = scroll
-    local footer = label(panel, "Session 00:00:00", UDim2.new(0, 12, 1, -25), UDim2.new(1, -24, 0, 20))
-    footer.TextColor3 = Color3.fromRGB(158, 165, 179)
-    local empty = label(scroll, "Choose resources in Webhook · Stats Tracker", UDim2.new(), UDim2.new(1, 0, 0, 24))
+    local grid = Instance.new("UIGridLayout")
+    grid.SortOrder = Enum.SortOrder.LayoutOrder
+    grid.FillDirectionMaxCells = 2
+    grid.CellPadding = UDim2.fromOffset(gap, gap)
+    grid.CellSize = UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
+    grid.Parent = scroll
+    local empty = label(panel, "Choose resources in Webhook · Stats Tracker", UDim2.fromOffset(12, headerHeight), UDim2.new(1, -24, 0, 24))
+    empty.TextColor3 = muted
+    empty.Visible = false
     local drag, dragInput, startInput, startPosition
     local function clampPosition(x, y)
         local camera = workspace.CurrentCamera
@@ -126,37 +126,56 @@ function Stats.new(state, settings, Model, webhook)
         local balances = Fusion.peek(Data.Items)
         if not balances then return end
         if not self.model then self.model = Model.new(balances, now) else self.model:sample(balances) end
-        local snapshot = self:snapshot(now)
-        local selected = {}
-        for index, resource in ipairs(snapshot.resources) do
-            selected[resource.id] = true
-            local row = rows[resource.id]
-            if not row then
-                local frame = Instance.new("Frame")
-                frame.Size = UDim2.new(1, -5, 0, 24)
-                frame.BackgroundTransparency = 1
-                frame.Parent = scroll
-                row = {
-                    frame = frame,
-                    name = label(frame, resource.name, UDim2.new(), UDim2.fromOffset(125, 24)),
-                    balance = label(frame, "", UDim2.fromOffset(130, 0), UDim2.fromOffset(75, 24), Enum.TextXAlignment.Right),
-                    rate = label(frame, "", UDim2.fromOffset(210, 0), UDim2.fromOffset(93, 24), Enum.TextXAlignment.Right),
-                }
-                rows[resource.id] = row
+        if gui.Enabled then
+            local snapshot = self:snapshot(now)
+            local selected = {}
+            for index, resource in ipairs(snapshot.resources) do
+                selected[resource.id] = true
+                local row = rows[resource.id]
+                if not row then
+                    local frame = Instance.new("Frame")
+                    frame.BackgroundColor3 = Color3.fromRGB(31, 34, 40)
+                    frame.BorderSizePixel = 0
+                    frame.Parent = scroll
+                    local rounding = Instance.new("UICorner")
+                    rounding.CornerRadius = UDim.new(0, 6)
+                    rounding.Parent = frame
+                    local icon = Instance.new("ImageLabel")
+                    icon.BackgroundTransparency = 1
+                    icon.Position = UDim2.fromOffset(9, 8)
+                    icon.Size = UDim2.fromOffset(24, 24)
+                    icon.ScaleType = Enum.ScaleType.Fit
+                    local itemIcon = Items.get(resource.id).icon
+                    if type(itemIcon) == "string" then icon.Image = itemIcon end
+                    icon.Parent = frame
+                    row = {
+                        frame = frame,
+                        balance = label(frame, "", UDim2.fromOffset(10, 37), UDim2.new(1, -20, 0, 26)),
+                        rate = label(frame, "", UDim2.fromOffset(10, 68), UDim2.new(1, -20, 0, 20)),
+                    }
+                    label(frame, resource.name, UDim2.fromOffset(39, 8), UDim2.new(1, -47, 0, 24))
+                    row.balance.TextSize = 22
+                    row.balance.Font = Enum.Font.GothamBold
+                    row.rate.TextColor3 = accent
+                    rows[resource.id] = row
+                end
+                row.frame.LayoutOrder = index
+                row.balance.Text = compact(resource.balance)
+                row.rate.Text = "~" .. compact(resource.perHour) .. " earned/hr"
             end
-            row.frame.LayoutOrder = index
-            row.balance.Text = compact(resource.balance)
-            row.rate.Text = (resource.perHour > 0 and "+" or "") .. compact(resource.perHour)
-            row.rate.TextColor3 = resource.perHour < 0 and Color3.fromRGB(255, 143, 130) or Color3.fromRGB(255, 174, 76)
+            for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
+            local count = #snapshot.resources
+            empty.Visible = count == 0
+            scroll.Visible = count > 0
+            grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
+            local visibleRows = math.min(math.ceil(count / 2), 2)
+            local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
+            scroll.Size = UDim2.new(1, -24, 0, height)
+            panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
+            local elapsed = math.floor(snapshot.elapsedSeconds)
+            timer.Text = string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
+            self:setPosition(self:position())
         end
-        for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
-        empty.Visible = #snapshot.resources == 0
-        local height = math.clamp(#snapshot.resources * 26, 26, 208)
-        scroll.Size = UDim2.new(1, -24, 0, height)
-        panel.Size = UDim2.fromOffset(336, height + 90)
-        local elapsed = math.floor(snapshot.elapsedSeconds)
-        footer.Text = string.format("Session %02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
-        self:setPosition(self:position())
         if settings.values.statsWebhook and settings.values.webhook then
             if now - self.lastReport >= settings.values.statsInterval then self:send(false); self.lastReport = now end
         else self.lastReport = now end

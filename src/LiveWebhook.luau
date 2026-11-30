@@ -43,7 +43,7 @@ function Webhook.new(state,settings)
             local lines={string.format("Session %02d:%02d:%02d",elapsed//3600,elapsed//60%60,elapsed%60)}
             for index,resource in ipairs(event.data.resources or {}) do
                 if index>18 then table.insert(lines,"Additional resources are visible in the stats panel."); break end
-                table.insert(lines,string.format("%s · %.0f balance · %+.0f net · %+.0f/hr",resource.name or resource.id,resource.balance,resource.net,resource.perHour))
+                table.insert(lines,string.format("%s · %.0f balance · +%.0f earned · ~%.0f earned/hr",resource.name or resource.id,resource.balance,resource.earned,resource.perHour))
             end
             body=table.concat(lines,"\n"):sub(1,1800)
         end
