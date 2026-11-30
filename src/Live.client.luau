@@ -74,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -283,7 +283,15 @@ end
 actions.refreshTrait=actions.refresh
 actions.refreshFeed=actions.refresh
 actions.resetStats=function() tracker:reset() end
-actions.sendStats=function() tracker:send(true); notify(webhook.message) end
+local webhookInput
+local function readWebhookField()
+    if webhookInput then webhook:setAddress(webhookInput:GetText()) end
+end
+actions.sendStats=function()
+    readWebhookField()
+    tracker:send(true)
+    notify(webhook.message)
+end
 actions.inspect=function()
     local uid=settings.values.inspectChampion
     local champion=(LiveGame.read("Champions") or {})[uid]
@@ -293,6 +301,7 @@ actions.inspect=function()
     ui:Prompt({Title="Unit details",Default=name.."\nUnit ID "..uid.."\n"..(slot and "Equipped in slot "..slot or "Unequipped"),ConfirmText="Done"})
 end
 actions.testWebhook = function()
+    readWebhookField()
     eventSequence+=1
     webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
     notify(webhook.message)
@@ -322,13 +331,12 @@ for _, page in ipairs(Pages) do
         end
         for _, field in ipairs(definition[3]) do
             if field.kind == "Button" then
-                section:Button():Add(field.id == "testWebhook" and "Send" or field.name, function()
+                section:Button():Add(field.name, function()
                     if actions[field.id] then actions[field.id]() end
                 end)
             elseif field.kind == "WebhookAddress" then
-                section:Textbox({ Name = field.name, Flag = "live.webhookAddress", Default = "",
-                    Finished = true, Callback = function(value) webhook:setAddress(value) end })
-                section:Label("URL stays in this client session. Client code can access it.")
+                webhookInput = section:Textbox({ Name = field.name, Flag = "live.webhookAddress", Default = "",
+                    Placeholder = "Paste your Discord webhook URL", Callback = function(value) webhook:setAddress(value) end })
             else
                 local config = { Name = field.name, Flag = "live." .. field.id, Default = settings.values[field.id],
                     Min = field.min, Max = field.max, Finished = field.kind == "Textbox",
@@ -396,9 +404,9 @@ updateView = function(force)
         else warning = "Could not restore 3D · try Show Game again" end
     end
     performanceStatus:SetText(warning or performanceError or (optimizer and optimizer.warning)
+        or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
         or (safe and "Mobile Safe Mode active")
         or (rendering.disabled and "3D rendering off")
-        or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
         or (optimizer and "Boost FPS active") or "Off")
 end
 
@@ -408,7 +416,7 @@ local function updatePerformance()
     local ok, message = pcall(function()
         local values = settings.values
         local mobileSafe = values.mobileSafe and input.TouchEnabled
-        local limit = not mobileSafe and values.limitFPS and values.fpsCap or 0
+        local limit = values.limitFPS and values.fpsCap or 0
         local key = tostring(values.boostFPS) .. "/" .. limit .. "/" .. tostring(mobileSafe)
         if key ~= performanceKey then
             performanceKey, performanceError = key, nil
@@ -416,8 +424,10 @@ local function updatePerformance()
             if state.destroyed then return end
             if values.boostFPS or limit > 0 then
                 optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting }, {
-                    safeMode = mobileSafe, setFPS = setfpscap or environment.set_fps_cap,
-                    getFPS = getfpscap or environment.get_fps_cap, meshPerformance = Enum.RenderFidelity.Performance,
+                    safeMode = mobileSafe, allowFPS = values.limitFPS,
+                    setFPS = setfpscap or environment.setfpscap or environment.set_fps_cap,
+                    getFPS = getfpscap or environment.getfpscap or environment.get_fps_cap,
+                    meshPerformance = Enum.RenderFidelity.Performance,
                     hiddenParticles = NumberSequence.new(1), pause = task.wait,
                 })
             end

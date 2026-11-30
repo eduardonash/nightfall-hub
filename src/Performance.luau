@@ -3,6 +3,7 @@ local Performance={}
 function Performance.new(config,services,api,saved)
     local self={stopped=false,changes=setmetatable({},{__mode="k"}),connections={}}
     local safe=api.safeMode==true
+    local canSetFPS = (not safe or api.allowFPS == true) and config.FPSCap > 0
     local clock=api.clock or os.clock
     local batchSize=safe and 16 or 48
     local capacity=safe and 256 or 512
@@ -101,14 +102,28 @@ function Performance.new(config,services,api,saved)
     end
     function self:pendingCount()return count end
     if saved and type(saved.originalFPS)=="number" then self.originalFPS=saved.originalFPS end
-    if not safe and self.originalFPS==nil and type(api.getFPS)=="function" then
+    if canSetFPS and self.originalFPS==nil and type(api.getFPS)=="function" then
         local ok,value=pcall(api.getFPS)
         if ok and type(value)=="number" and value>=0 and value<math.huge then self.originalFPS=value end
     end
-    if not safe and config.FPSCap>0 then
-        if type(api.setFPS)=="function" and pcall(api.setFPS,config.FPSCap) then
-            self.appliedFPS=config.FPSCap
-        else self.warning="Executor FPS cap unavailable" end
+    if canSetFPS then
+        if type(api.setFPS) == "function" then
+            local ok, result = pcall(api.setFPS, config.FPSCap)
+            if ok and result ~= false then
+                self.appliedFPS = config.FPSCap
+                if type(api.getFPS) == "function" then
+                    local readOK, current = pcall(api.getFPS)
+                    if readOK and type(current) == "number" and current ~= config.FPSCap then
+                        self.appliedFPS = current ~= self.originalFPS and current or nil
+                        self.warning = "FPS limit not confirmed"
+                    end
+                end
+            else
+                self.warning = "Executor refused the FPS limit"
+            end
+        else
+            self.warning = "Executor FPS cap unavailable"
+        end
     end
     function self:checkpoint()return {originalFPS=self.originalFPS}end
     function self:destroy()
@@ -131,7 +146,9 @@ function Performance.new(config,services,api,saved)
         if self.appliedFPS and type(api.setFPS)=="function" then
             local ok,current=false,nil
             if type(api.getFPS)=="function" then ok,current=pcall(api.getFPS)end
-            if not ok or current==self.appliedFPS then pcall(api.setFPS,self.originalFPS or 0)end
+            if not ok or type(current) ~= "number" or current == self.appliedFPS then
+                pcall(api.setFPS, self.originalFPS or 0)
+            end
         end
     end
     return self

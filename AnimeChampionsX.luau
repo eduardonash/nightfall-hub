@@ -1927,6 +1927,7 @@ function Components.Textbox(data)
 	FocusHighlight(input, bgStroke, maid)
 
 	function self:Get() return self.Value end
+	function self:GetText() return input.Text end
 	function self:SetVisibility(b) container.Visible = b end
 
 	local settingText = false
@@ -4495,7 +4496,7 @@ return {
 			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
 			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering. Mobile Safe Mode keeps rendering on."),
 			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),
-			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
+			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip the 3D rendering hook, mesh edits and particle clearing. FPS Limit is a separate opt-in."),
 		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
@@ -5545,20 +5546,45 @@ end
 bundled.LiveWebhook = function()
 local Http=game:GetService("HttpService")
 local Webhook={}
-function Webhook.new(state,settings)
-    local self={address="",queue={},seen={},busy=false,nextAt=0,message="Webhook off"}
-    local send=request or http_request or (syn and syn.request)
-    function self:setAddress(value)
-        self.address=value
+function Webhook.normalizeAddress(value)
+    if type(value) ~= "string" then return nil end
+    local text = value:match("^%s*(.-)%s*$")
+    text = text:match("^<([^<>]+)>$") or text
+    local host, path = text:match("^https://([^/]+)(/.*)$")
+    if host ~= "discord.com" and host ~= "discordapp.com" and host ~= "canary.discord.com" and host ~= "ptb.discord.com" then return nil end
+    local endpoint, suffix = path:match("^(/api/webhooks/%d+/[%w_-]+)(.*)$")
+    if not endpoint then endpoint, suffix = path:match("^(/api/v%d+/webhooks/%d+/[%w_-]+)(.*)$") end
+    if not endpoint then return nil end
+    if suffix:sub(1, 1) == "/" then suffix = suffix:sub(2) end
+    local threadId
+    if suffix ~= "" then
+        local query = suffix:match("^%?(.+)$")
+        if not query then return nil end
+        for parameter in query:gmatch("[^&]+") do
+            local key, argument = parameter:match("^(%w[%w_]*)=(%w+)$")
+            if key == "thread_id" and argument:match("^%d+$") and not threadId then threadId = argument
+            elseif key ~= "wait" or (argument ~= "true" and argument ~= "false") then return nil end
+        end
     end
-    local function valid(address)
-        return address:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$") or address:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")
+    return "https://discord.com" .. endpoint .. "?wait=true" .. (threadId and "&thread_id=" .. threadId or "")
+end
+
+function Webhook.new(state,settings)
+    local self={queue={},seen={},busy=false,nextAt=0,message="Webhook off"}
+    local environment = getgenv and getgenv() or {}
+    local send=request or http_request or (http and http.request) or (syn and syn.request) or environment.request or environment.http_request
+    function self:setAddress(value)
+        local address = Webhook.normalizeAddress(value)
+        if self.address == address then return end
+        self.address = address
+        table.clear(self.queue)
+        self.message = address and "Webhook ready" or "Enter a valid Discord webhook URL"
     end
     function self:enqueue(kind,data,key,manual)
         local v=settings.values
         if not manual and (not v.webhook or kind=="run" and not v.runResults or kind=="summon" and not v.rareSummons or kind=="stats" and not v.statsWebhook) then return end
         if self.seen[key] or #self.queue>=30 then return end
-        if not valid(self.address) then self.message="Enter a valid Discord webhook URL"; return end
+        if not self.address then self.message="Enter a valid Discord webhook URL"; return end
         if type(send)~="function" then self.message="Executor HTTP requests unavailable"; return end
         if kind=="summon" and not manual then
             local Characters=require(game.ReplicatedStorage.Shared.CharacterDefs)
@@ -5600,10 +5626,11 @@ function Webhook.new(state,settings)
             local ok,response=pcall(send,{Url=destination,Method="POST",Headers={["Content-Type"]="application/json"},Body=Http:JSONEncode({content=content,allowed_mentions=mentions})})
             if state.destroyed then return end
             self.busy=false
-            local status=ok and response.StatusCode
+            if self.address ~= destination then return end
+            local status = ok and type(response) == "table" and tonumber(response.StatusCode)
             if status and status>=200 and status<300 then self.message="Webhook delivered"; self.nextAt=os.clock()+1; return end
             event.attempts+=1
-            if (not ok or status==429 or status and status>=500) and event.attempts<3 then
+            if (not status or status==429 or status>=500) and event.attempts<3 then
                 local delay=2^event.attempts
                 if status==429 then
                     local decoded,body=pcall(Http.JSONDecode,Http,response.Body or "")
@@ -6217,6 +6244,7 @@ local Performance={}
 function Performance.new(config,services,api,saved)
     local self={stopped=false,changes=setmetatable({},{__mode="k"}),connections={}}
     local safe=api.safeMode==true
+    local canSetFPS = (not safe or api.allowFPS == true) and config.FPSCap > 0
     local clock=api.clock or os.clock
     local batchSize=safe and 16 or 48
     local capacity=safe and 256 or 512
@@ -6315,14 +6343,28 @@ function Performance.new(config,services,api,saved)
     end
     function self:pendingCount()return count end
     if saved and type(saved.originalFPS)=="number" then self.originalFPS=saved.originalFPS end
-    if not safe and self.originalFPS==nil and type(api.getFPS)=="function" then
+    if canSetFPS and self.originalFPS==nil and type(api.getFPS)=="function" then
         local ok,value=pcall(api.getFPS)
         if ok and type(value)=="number" and value>=0 and value<math.huge then self.originalFPS=value end
     end
-    if not safe and config.FPSCap>0 then
-        if type(api.setFPS)=="function" and pcall(api.setFPS,config.FPSCap) then
-            self.appliedFPS=config.FPSCap
-        else self.warning="Executor FPS cap unavailable" end
+    if canSetFPS then
+        if type(api.setFPS) == "function" then
+            local ok, result = pcall(api.setFPS, config.FPSCap)
+            if ok and result ~= false then
+                self.appliedFPS = config.FPSCap
+                if type(api.getFPS) == "function" then
+                    local readOK, current = pcall(api.getFPS)
+                    if readOK and type(current) == "number" and current ~= config.FPSCap then
+                        self.appliedFPS = current ~= self.originalFPS and current or nil
+                        self.warning = "FPS limit not confirmed"
+                    end
+                end
+            else
+                self.warning = "Executor refused the FPS limit"
+            end
+        else
+            self.warning = "Executor FPS cap unavailable"
+        end
     end
     function self:checkpoint()return {originalFPS=self.originalFPS}end
     function self:destroy()
@@ -6345,7 +6387,9 @@ function Performance.new(config,services,api,saved)
         if self.appliedFPS and type(api.setFPS)=="function" then
             local ok,current=false,nil
             if type(api.getFPS)=="function" then ok,current=pcall(api.getFPS)end
-            if not ok or current==self.appliedFPS then pcall(api.setFPS,self.originalFPS or 0)end
+            if not ok or type(current) ~= "number" or current == self.appliedFPS then
+                pcall(api.setFPS, self.originalFPS or 0)
+            end
         end
     end
     return self
@@ -6683,7 +6727,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6892,7 +6936,15 @@ end
 actions.refreshTrait=actions.refresh
 actions.refreshFeed=actions.refresh
 actions.resetStats=function() tracker:reset() end
-actions.sendStats=function() tracker:send(true); notify(webhook.message) end
+local webhookInput
+local function readWebhookField()
+    if webhookInput then webhook:setAddress(webhookInput:GetText()) end
+end
+actions.sendStats=function()
+    readWebhookField()
+    tracker:send(true)
+    notify(webhook.message)
+end
 actions.inspect=function()
     local uid=settings.values.inspectChampion
     local champion=(LiveGame.read("Champions") or {})[uid]
@@ -6902,6 +6954,7 @@ actions.inspect=function()
     ui:Prompt({Title="Unit details",Default=name.."\nUnit ID "..uid.."\n"..(slot and "Equipped in slot "..slot or "Unequipped"),ConfirmText="Done"})
 end
 actions.testWebhook = function()
+    readWebhookField()
     eventSequence+=1
     webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
     notify(webhook.message)
@@ -6931,13 +6984,12 @@ for _, page in ipairs(Pages) do
         end
         for _, field in ipairs(definition[3]) do
             if field.kind == "Button" then
-                section:Button():Add(field.id == "testWebhook" and "Send" or field.name, function()
+                section:Button():Add(field.name, function()
                     if actions[field.id] then actions[field.id]() end
                 end)
             elseif field.kind == "WebhookAddress" then
-                section:Textbox({ Name = field.name, Flag = "live.webhookAddress", Default = "",
-                    Finished = true, Callback = function(value) webhook:setAddress(value) end })
-                section:Label("URL stays in this client session. Client code can access it.")
+                webhookInput = section:Textbox({ Name = field.name, Flag = "live.webhookAddress", Default = "",
+                    Placeholder = "Paste your Discord webhook URL", Callback = function(value) webhook:setAddress(value) end })
             else
                 local config = { Name = field.name, Flag = "live." .. field.id, Default = settings.values[field.id],
                     Min = field.min, Max = field.max, Finished = field.kind == "Textbox",
@@ -7005,9 +7057,9 @@ updateView = function(force)
         else warning = "Could not restore 3D · try Show Game again" end
     end
     performanceStatus:SetText(warning or performanceError or (optimizer and optimizer.warning)
+        or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
         or (safe and "Mobile Safe Mode active")
         or (rendering.disabled and "3D rendering off")
-        or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
         or (optimizer and "Boost FPS active") or "Off")
 end
 
@@ -7017,7 +7069,7 @@ local function updatePerformance()
     local ok, message = pcall(function()
         local values = settings.values
         local mobileSafe = values.mobileSafe and input.TouchEnabled
-        local limit = not mobileSafe and values.limitFPS and values.fpsCap or 0
+        local limit = values.limitFPS and values.fpsCap or 0
         local key = tostring(values.boostFPS) .. "/" .. limit .. "/" .. tostring(mobileSafe)
         if key ~= performanceKey then
             performanceKey, performanceError = key, nil
@@ -7025,8 +7077,10 @@ local function updatePerformance()
             if state.destroyed then return end
             if values.boostFPS or limit > 0 then
                 optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting }, {
-                    safeMode = mobileSafe, setFPS = setfpscap or environment.set_fps_cap,
-                    getFPS = getfpscap or environment.get_fps_cap, meshPerformance = Enum.RenderFidelity.Performance,
+                    safeMode = mobileSafe, allowFPS = values.limitFPS,
+                    setFPS = setfpscap or environment.setfpscap or environment.set_fps_cap,
+                    getFPS = getfpscap or environment.getfpscap or environment.get_fps_cap,
+                    meshPerformance = Enum.RenderFidelity.Performance,
                     hiddenParticles = NumberSequence.new(1), pause = task.wait,
                 })
             end

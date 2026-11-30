@@ -32,7 +32,7 @@ return {
 			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
 			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering. Mobile Safe Mode keeps rendering on."),
 			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),
-			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
+			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip the 3D rendering hook, mesh edits and particle clearing. FPS Limit is a separate opt-in."),
 		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),

@@ -1922,6 +1922,7 @@ function Components.Textbox(data)
 	FocusHighlight(input, bgStroke, maid)
 
 	function self:Get() return self.Value end
+	function self:GetText() return input.Text end
 	function self:SetVisibility(b) container.Visible = b end
 
 	local settingText = false
