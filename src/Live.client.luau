@@ -74,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.2", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -188,6 +188,18 @@ local window = ui:Window({ Title = "Anime Champions X", Layout = "Top", Size = U
 local function notify(message)
     ui:Notification({ Title = "Anime Champions X", Description = message, Type = "warning" })
 end
+window.Maid:GiveTask(player.Idled:Connect(function()
+    if state.destroyed or not settings.values.antiAFK then return end
+    local ok = pcall(function()
+        local virtualUser = game:GetService("VirtualUser")
+        virtualUser:CaptureController()
+        virtualUser:ClickButton2(Vector2.zero)
+    end)
+    if not ok and not state.antiAFKUnavailable then
+        notify("Anti-AFK input is unavailable on this client")
+    end
+    state.antiAFKUnavailable = not ok
+end))
 local function stop()
     state.running = false
     state.active = nil

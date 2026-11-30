@@ -18,6 +18,7 @@ return {
 	{ name = "Farm", sections = {
 		{ "Auto Farm", 1, {
 			toggle("farm", "Auto Farm"),
+			toggle("antiAFK", "Anti-AFK", true, "Send a keepalive input when Roblox reports that you are idle."),
 			toggle("nearest", "Auto Attack Nearest", false, "Allows unlisted enemies when no target filters are selected."),
 			select("targets", "Target Enemies", "enemies", true),
 			select("preferred", "Priority Enemies", "enemies", true),
