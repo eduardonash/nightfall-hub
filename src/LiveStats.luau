@@ -120,7 +120,7 @@ function Stats.new(state, settings, Model, webhook)
         webhook:enqueue("stats", self:snapshot(os.clock()), "stats/" .. self.reportSequence, manual)
     end
     function self:tick(now)
-        gui.Enabled = settings.values.showTracker and not settings.values.blackOverlay
+        gui.Enabled = settings.values.showTracker and not settings.values.blackScreen
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)

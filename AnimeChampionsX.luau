@@ -4427,8 +4427,7 @@ return {
 			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
 			toggle("limitFPS", "Enable FPS Limit", false, "Apply the chosen cap. Turning this off keeps your chosen number."),
 			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
-			toggle("disable3D", "Disable 3D Rendering", false, "Hide the 3D world while keeping the hub visible."),
-			toggle("blackOverlay", "Black Screen Overlay", false, "Show session stats on a black screen. Show Game restores your view."),
+			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering. Mobile Safe Mode keeps rendering on."),
 			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),
 			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
 		} },
@@ -4596,6 +4595,7 @@ function Settings:restore(input, catalogs, cardIds)
 	local values = {}
 	for id, field in pairs(self.fields) do
 		local value = input[id]
+		if id == "blackScreen" and value == nil then value = input.blackOverlay == true or input.disable3D == true end
 		if id == "limitFPS" and value == nil then value = type(input.fpsCap) == "number" and input.fpsCap > 0 end
 		if id == "fpsCap" and value == 0 then value = field.default end
 		if value == nil then value = field.default end
@@ -5898,7 +5898,7 @@ function Stats.new(state, settings, Model, webhook)
         webhook:enqueue("stats", self:snapshot(os.clock()), "stats/" .. self.reportSequence, manual)
     end
     function self:tick(now)
-        gui.Enabled = settings.values.showTracker and not settings.values.blackOverlay
+        gui.Enabled = settings.values.showTracker and not settings.values.blackScreen
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)
@@ -6617,7 +6617,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.6.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.6.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6891,7 +6891,7 @@ for _, page in ipairs(Pages) do
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
                     if field.id == "farm" then applyFarmToggle(value) end
-                    if updateView and (field.id == "disable3D" or field.id == "blackOverlay" or field.id == "mobileSafe") then updateView(true) end
+                    if updateView and (field.id == "blackScreen" or field.id == "mobileSafe") then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
                     if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
@@ -6915,10 +6915,8 @@ local itemDefs = require(ReplicatedStorage.Shared.ItemDefs)
 local function showGame()
     local wasSyncing = syncing
     syncing = true
-    settings.values.blackOverlay = false
-    settings.values.disable3D = false
-    controls.blackOverlay:Set(false)
-    controls.disable3D:Set(false)
+    settings.values.blackScreen = false
+    controls.blackScreen:Set(false)
     syncing = wasSyncing
     updateView(true)
 end
@@ -6930,8 +6928,8 @@ end)
 updateView = function(force)
     local values = settings.values
     local safe = values.mobileSafe and input.TouchEnabled
-    rendering:update(values.disable3D and not safe, os.clock(), force)
-    overlay:setView(values.blackOverlay, rendering.disabled or rendering.uncertain)
+    rendering:update(values.blackScreen and not safe, os.clock(), force)
+    overlay:setView(values.blackScreen, rendering.disabled or rendering.uncertain)
 
     local warning
     if rendering.uncertain then
@@ -7192,9 +7190,10 @@ state.audit = function()
     return {pending=pending,world=LiveGame.world(),mode=fusion.peek(globals.GamemodeId),placeId=game.PlaceId}
 end
 state.setOption = function(id, value)
+    if id == "blackOverlay" or id == "disable3D" then id = "blackScreen" end
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
-    if id == "disable3D" or id == "blackOverlay" or id == "mobileSafe" then updateView(true) end
+    if id == "blackScreen" or id == "mobileSafe" then updateView(true) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" then target=nil end
@@ -7222,6 +7221,9 @@ function ui:LoadConfig(raw)
     profile["live.farm"] = false
     for _,id in ipairs(transactionFlags) do profile["live." .. id]=false end
     profile["live.webhookAddress"] = nil
+    if profile["live.blackScreen"] == nil and (profile["live.blackOverlay"] ~= nil or profile["live.disable3D"] ~= nil) then
+        profile["live.blackScreen"] = profile["live.blackOverlay"] == true or profile["live.disable3D"] == true
+    end
     syncing = true
     local ok, message = loadConfig(self, HttpService:JSONEncode(profile))
     if ok then

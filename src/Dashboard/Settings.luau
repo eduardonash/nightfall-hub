@@ -74,6 +74,7 @@ function Settings:restore(input, catalogs, cardIds)
 	local values = {}
 	for id, field in pairs(self.fields) do
 		local value = input[id]
+		if id == "blackScreen" and value == nil then value = input.blackOverlay == true or input.disable3D == true end
 		if id == "limitFPS" and value == nil then value = type(input.fpsCap) == "number" and input.fpsCap > 0 end
 		if id == "fpsCap" and value == 0 then value = field.default end
 		if value == nil then value = field.default end
