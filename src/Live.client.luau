@@ -74,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.6.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -182,7 +182,9 @@ ui:SetTheme({ Background = Color3.fromRGB(18,20,23), ["Page Background"] = Color
     Inline = Color3.fromRGB(29,31,35), Element = Color3.fromRGB(40,42,47),
     Accent = Color3.fromRGB(255,143,24), Text = Color3.fromRGB(245,245,247),
     Border = Color3.fromRGB(59,63,72), Outline = Color3.fromRGB(76,81,91) })
-local window = ui:Window({ Title = "Anime Champions X", Layout = "Top", Size = UDim2.fromOffset(750,720) })
+local input = game:GetService("UserInputService")
+if input.TouchEnabled then ui:SetScale(0.85) end
+local window = ui:Window({ Title = "Anime Champions X", Layout = "Top", Size = UDim2.fromOffset(750,720), FitToScreen = input.TouchEnabled })
 local function notify(message)
     ui:Notification({ Title = "Anime Champions X", Description = message, Type = "warning" })
 end
@@ -364,7 +366,6 @@ end
 local heartbeat
 local Performance = bundled.Performance()
 local lighting = game:GetService("Lighting")
-local input = game:GetService("UserInputService")
 local optimizer, performanceKey, performanceError
 local performanceBusy = false
 local rendering = bundled.Rendering().new(function(enabled) return RunService:Set3dRenderingEnabled(enabled) end)

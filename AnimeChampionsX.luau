@@ -86,6 +86,8 @@ export type WindowConfig = {
 	Size: UDim2?,
 	FadeTime: number?,
 	Resizable: boolean?,
+	FitToScreen: boolean?,
+	Layout: string?,
 	Keybind: Enum.KeyCode?,
 }
 
@@ -2653,6 +2655,7 @@ function Library:Window(data: WindowConfig?)
 	}
 
 	local size = data.Size or UDim2.fromOffset(720, 520)
+	local fitToScreen = data.FitToScreen == true
 	local layoutMode = (data.Layout == "Top" or data.Layout == "top") and "Top" or "Side"
 	window.Layout = layoutMode
 	local TITLEBAR_H = 30
@@ -2665,10 +2668,10 @@ function Library:Window(data: WindowConfig?)
 		ThemeTag = { BackgroundColor3 = "Background", BorderColor3 = "Border" } })
 	Stroke(root, "Outline")
 	Corner(root, 6)
-	trackScale(root)
+	local rootScale = trackScale(root)
 	window._root = root
 	table.insert(Library._windows, window) -- for save/restore of position in config
-	local resizeGrip = (data.Resizable ~= false) and MakeResizable(root, Vector2.new(520, 320), maid) or nil
+	local resizeGrip = (not fitToScreen and data.Resizable ~= false) and MakeResizable(root, Vector2.new(520, 320), maid) or nil
 
 	-- title bar: logo + title (left), window controls (right); also the drag handle
 	local titlebar = Create("Frame", { Parent = root, BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -2715,7 +2718,7 @@ function Library:Window(data: WindowConfig?)
 		Size = UDim2.new(0, 178, 1, -18), BorderColor3 = Color3.fromRGB(42, 49, 45), BorderSizePixel = 2,
 		BackgroundColor3 = Color3.fromRGB(20, 24, 21), ThemeTag = { BackgroundColor3 = "Inline", BorderColor3 = "Outline" } })
 	Stroke(sideContainer, "Border"); Corner(sideContainer)
-	MakeDraggable(root, sideContainer, maid)
+	if not fitToScreen then MakeDraggable(root, sideContainer, maid) end
 	local sideHolder = Create("Frame", { Parent = sideContainer, BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 1, -16) })
 	Create("UIPadding", { Parent = sideHolder, PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) })
@@ -2725,7 +2728,7 @@ function Library:Window(data: WindowConfig?)
 		Size = UDim2.new(1, -24, 0, 38), BorderColor3 = Color3.fromRGB(42, 49, 45), BorderSizePixel = 0,
 		BackgroundColor3 = Color3.fromRGB(20, 24, 21), ThemeTag = { BackgroundColor3 = "Inline", BorderColor3 = "Outline" } })
 	Stroke(topContainer, "Border"); Corner(topContainer)
-	MakeDraggable(root, topContainer, maid)
+	if not fitToScreen then MakeDraggable(root, topContainer, maid) end
 	local topHolder = Create("ScrollingFrame", { Parent = topContainer, BackgroundTransparency = 1, BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1), ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X,
 		CanvasSize = UDim2.new(), ScrollBarThickness = 2, ClipsDescendants = true })
@@ -2747,9 +2750,9 @@ function Library:Window(data: WindowConfig?)
 	end
 	window.Frame = root -- Dashboard viewport fitting and teardown.
 	function window:SetLayout(mode)
-		applyLayout((mode == "Top" or mode == "top") and "Top" or "Side")
+		applyLayout((fitToScreen or mode == "Top" or mode == "top") and "Top" or "Side")
 	end
-	applyLayout(layoutMode)
+	window:SetLayout(layoutMode)
 
 	CursorBg.Visible = Config.CustomCursor
 
@@ -2766,9 +2769,48 @@ function Library:Window(data: WindowConfig?)
 	-- separate saved sizes so minimize and maximize don't clobber each other's restore
 	local minimized, maximized = false, false
 	local minSavedSize, maxSavedSize, maxSavedPos = size, size, root.Position
+	local fitting, compact = false, false
+	local function fitWindow()
+		if not fitToScreen or fitting then return end
+		local bounds = Holder.AbsoluteSize
+		if bounds.X <= 24 or bounds.Y <= 24 then return end
+		fitting = true
+		local availableX, availableY = bounds.X - 24, bounds.Y - 24
+		local scale = math.min(Config.Scale, availableX / 340, availableY / 250)
+		local width, height = math.floor(availableX / scale), math.floor(availableY / scale)
+		if not maximized then
+			width = math.min(width, size.X.Offset + size.X.Scale * bounds.X)
+			height = math.min(height, size.Y.Offset + size.Y.Scale * bounds.Y)
+		end
+		if minimized then height = TITLEBAR_H end
+		local useCompact = width < 610 or width * scale < 550
+		if compact ~= useCompact then
+			compact = useCompact
+			for _, tab in ipairs(window.Tabs) do tab:SetCompact(compact) end
+		end
+		rootScale.Scale = scale
+		root.Size = UDim2.fromOffset(width, height)
+		local position = root.Position
+		local halfWidth, halfHeight = width * scale / 2, height * scale / 2
+		local x = math.clamp(position.X.Scale * bounds.X + position.X.Offset, halfWidth + 8, bounds.X - halfWidth - 8)
+		local y = math.clamp(position.Y.Scale * bounds.Y + position.Y.Offset, halfHeight + 8, bounds.Y - halfHeight - 8)
+		root.Position = UDim2.new(position.X.Scale, x - position.X.Scale * bounds.X, position.Y.Scale, y - position.Y.Scale * bounds.Y)
+		fitting = false
+	end
+	if fitToScreen then
+		maid:GiveTask(Holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitWindow))
+		maid:GiveTask(rootScale:GetPropertyChangedSignal("Scale"):Connect(fitWindow))
+		maid:GiveTask(root:GetPropertyChangedSignal("Position"):Connect(fitWindow))
+		fitWindow()
+	end
 	function window:SetMinimized(b)
 		if b == minimized then return end
 		minimized = b
+		if fitToScreen then
+			body.Visible = not b
+			fitWindow()
+			return
+		end
 		if resizeGrip then resizeGrip.Visible = not b end
 		if b then
 			minSavedSize = root.Size
@@ -2782,6 +2824,14 @@ function Library:Window(data: WindowConfig?)
 	function window:SetMaximized(b)
 		if b == maximized then return end
 		maximized = b
+		if fitToScreen then
+			if b then
+				window:SetMinimized(false)
+				root.Position = UDim2.fromScale(0.5, 0.5)
+			end
+			fitWindow()
+			return
+		end
 		if resizeGrip then resizeGrip.Visible = not b end
 		if b then
 			-- capture the REAL size (minSavedSize if collapsed, else the live size),
@@ -2848,6 +2898,20 @@ function Library:Window(data: WindowConfig?)
 			end
 		end
 		-- tap toggles; drag relocates (so it never blocks gameplay)
+		local function placeMobileButton(x, y)
+			local bounds = Holder.AbsoluteSize
+			if fitToScreen and bounds.X > 46 and bounds.Y > 46 then
+				x = math.clamp(x, 0, bounds.X - 46)
+				y = math.clamp(y, 0, bounds.Y - 46)
+			end
+			mb.Position = UDim2.fromOffset(x, y)
+		end
+		if fitToScreen then
+			maid:GiveTask(Holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+				placeMobileButton(mb.Position.X.Offset, mb.Position.Y.Offset)
+			end))
+			placeMobileButton(mb.Position.X.Offset, mb.Position.Y.Offset)
+		end
 		local dragStart, startPos, moved = nil, nil, false
 		local stopMove
 		maid:GiveTask(function() if stopMove then stopMove() end end)
@@ -2859,7 +2923,7 @@ function Library:Window(data: WindowConfig?)
 					if Input.isMove(inp) then
 						local delta = inp.Position - dragStart
 						if delta.Magnitude > 6 then moved = true end
-						mb.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+						placeMobileButton(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
 					end
 				end)
 				local conn
@@ -2935,11 +2999,13 @@ function Library:Window(data: WindowConfig?)
 
 		function tab:SetCompact(compact)
 			if self.Columns < 2 then return end
+			self.Compact = compact
 			self.Sections.ColumnsData[2].Visible = not compact
 			for _, section in self.SectionList or {} do
 				section.Frame.Parent = self.Sections.ColumnsData[compact and 1 or section.Side]
 			end
 		end
+		if fitToScreen then tab:SetCompact(compact) end
 
 		function tab:Turn(on)
 			tab.Active = on
@@ -3010,7 +3076,7 @@ function Library:Window(data: WindowConfig?)
 		function tab:Section(secData)
 			secData = secData or {}
 			local section = {}
-			local parentCol = tab.Sections.ColumnsData[secData.Side or 1]
+			local parentCol = tab.Sections.ColumnsData[tab.Compact and 1 or secData.Side or 1]
 			local side = secData.Side or 1
 
 			local box = Create("Frame", { Parent = parentCol, Size = UDim2.new(1, 0, 0, 25),
@@ -6617,7 +6683,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.6.1", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6725,7 +6791,9 @@ ui:SetTheme({ Background = Color3.fromRGB(18,20,23), ["Page Background"] = Color
     Inline = Color3.fromRGB(29,31,35), Element = Color3.fromRGB(40,42,47),
     Accent = Color3.fromRGB(255,143,24), Text = Color3.fromRGB(245,245,247),
     Border = Color3.fromRGB(59,63,72), Outline = Color3.fromRGB(76,81,91) })
-local window = ui:Window({ Title = "Anime Champions X", Layout = "Top", Size = UDim2.fromOffset(750,720) })
+local input = game:GetService("UserInputService")
+if input.TouchEnabled then ui:SetScale(0.85) end
+local window = ui:Window({ Title = "Anime Champions X", Layout = "Top", Size = UDim2.fromOffset(750,720), FitToScreen = input.TouchEnabled })
 local function notify(message)
     ui:Notification({ Title = "Anime Champions X", Description = message, Type = "warning" })
 end
@@ -6907,7 +6975,6 @@ end
 local heartbeat
 local Performance = bundled.Performance()
 local lighting = game:GetService("Lighting")
-local input = game:GetService("UserInputService")
 local optimizer, performanceKey, performanceError
 local performanceBusy = false
 local rendering = bundled.Rendering().new(function(enabled) return RunService:Set3dRenderingEnabled(enabled) end)
