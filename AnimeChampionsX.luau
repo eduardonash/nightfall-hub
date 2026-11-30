@@ -4423,6 +4423,12 @@ return {
 			slider("maxLevel", "Max Enemy Level", 0, 100, 0, "Zero allows all levels."),
 			toggle("questFirst", "Quest Targets First", true),
 		} },
+		{ "Performance", 1, {
+			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
+			slider("fpsCap", "FPS Limit", 0, 240, 0, "Zero leaves the FPS cap alone. Other values require executor support."),
+			toggle("disable3D", "Disable 3D Rendering", false, "Hide the 3D world while keeping the hub visible."),
+			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
+		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
 			toggle("bossRepeat", "Repeat Cleared Boss"), select("bossChoice", "Boss To Repeat", "bosses"),
@@ -6134,6 +6140,149 @@ end
 return Zones
 
 end
+bundled.Performance = function()
+local Performance={}
+
+function Performance.new(config,services,api,saved)
+    local self={stopped=false,changes=setmetatable({},{__mode="k"}),connections={}}
+    local safe=api.safeMode==true
+    local clock=api.clock or os.clock
+    local batchSize=safe and 16 or 48
+    local capacity=safe and 256 or 512
+    local pending,pendingSet={},{}
+    local head,tail,count=1,1,0
+    local roots=config.BoostFPS and {services.world,services.lighting} or {}
+    local rootIndex,stack=1,{}
+    local effects={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true}
+    local function relevant(object)
+        return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light") or not safe and object:IsA("BasePart")
+    end
+    local function enqueue(object)
+        if self.stopped or count>=capacity or pendingSet[object] or not relevant(object) then return end
+        pending[tail]=object
+        pendingSet[object]=true
+        tail=tail%capacity+1
+        count+=1
+    end
+    local function pop()
+        if count==0 then return nil end
+        local object=pending[head]
+        pending[head]=nil
+        pendingSet[object]=nil
+        head=head%capacity+1
+        count-=1
+        return object
+    end
+    local function children(object)
+        local ok,list=pcall(object.GetChildren,object)
+        if ok and #list>0 then table.insert(stack,{items=list,index=1,count=#list}) end
+    end
+    local function nextExisting()
+        while true do
+            local cursor=stack[#stack]
+            if not cursor then
+                local root=roots[rootIndex]
+                if not root then return nil end
+                roots[rootIndex]=false
+                rootIndex+=1
+                children(root)
+            elseif cursor.index>cursor.count then
+                table.remove(stack)
+            else
+                local object=cursor.items[cursor.index]
+                cursor.items[cursor.index]=nil
+                cursor.index+=1
+                if object.Parent then children(object) end
+                return object
+            end
+        end
+    end
+    local function change(object,property,value)
+        local ok,original=pcall(function()return object[property]end)
+        if not ok or original==value then return end
+        local properties=self.changes[object]
+        if properties and properties[property] then return end
+        if pcall(function()object[property]=value end) then
+            properties=properties or {};self.changes[object]=properties
+            properties[property]={original=original,applied=value}
+        end
+    end
+    function self:apply(object)
+        if self.stopped or not config.BoostFPS or not object.Parent then return end
+        if not safe and object:IsA("BasePart") then change(object,"CastShadow",false) end
+        if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
+        if object:IsA("ParticleEmitter") then
+            change(object,"Enabled",false)
+            if not safe then
+                change(object,"Transparency",api.hiddenParticles)
+                pcall(function()object:Clear()end)
+            end
+        elseif object:IsA("Trail") or object:IsA("Beam") or object:IsA("Smoke") or object:IsA("Fire") or object:IsA("Sparkles") or object:IsA("PostEffect") then
+            change(object,"Enabled",false)
+        elseif object:IsA("Light") then change(object,"Shadows",false) end
+    end
+    if config.BoostFPS then
+        change(services.lighting,"GlobalShadows",false)
+        for _,root in ipairs({services.world,services.lighting})do
+            table.insert(self.connections,root.DescendantAdded:Connect(enqueue))
+        end
+    end
+    function self:step()
+        if self.stopped then return 0 end
+        local processed=0
+        local deadline=clock()+(safe and 0.001 or 0.002)
+        local preferPending=true
+        while processed<batchSize and clock()<deadline do
+            local object
+            if preferPending then object=pop() or nextExisting() else object=nextExisting() or pop() end
+            if not object then break end
+            preferPending=not preferPending
+            self:apply(object)
+            processed+=1
+        end
+        return processed
+    end
+    function self:pendingCount()return count end
+    if saved and type(saved.originalFPS)=="number" then self.originalFPS=saved.originalFPS end
+    if not safe and self.originalFPS==nil and type(api.getFPS)=="function" then
+        local ok,value=pcall(api.getFPS)
+        if ok and type(value)=="number" and value>=0 and value<math.huge then self.originalFPS=value end
+    end
+    if not safe and config.FPSCap>0 then
+        if type(api.setFPS)=="function" and pcall(api.setFPS,config.FPSCap) then
+            self.appliedFPS=config.FPSCap
+        else self.warning="Executor FPS cap unavailable" end
+    end
+    function self:checkpoint()return {originalFPS=self.originalFPS}end
+    function self:destroy()
+        if self.stopped then return end
+        self.stopped=true
+        for _,connection in ipairs(self.connections)do connection:Disconnect()end
+        table.clear(pending);table.clear(pendingSet);table.clear(stack);table.clear(roots)
+        count=0
+        local restored=0
+        for object,properties in pairs(self.changes)do
+            for property,values in pairs(properties)do
+                pcall(function()
+                    if property=="Transparency" or object[property]==values.applied then object[property]=values.original end
+                end)
+            end
+            restored+=1
+            if restored%32==0 and api.pause then api.pause() end
+        end
+        table.clear(self.changes)
+        if self.appliedFPS and type(api.setFPS)=="function" then
+            local ok,current=false,nil
+            if type(api.getFPS)=="function" then ok,current=pcall(api.getFPS)end
+            if not ok or current==self.appliedFPS then pcall(api.setFPS,self.originalFPS or 0)end
+        end
+    end
+    return self
+end
+
+return Performance
+
+end
 -- Bundled by build-live.ps1. Auto Farm directly controls execution.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6211,7 +6360,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.3.2", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.4.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -6427,7 +6576,7 @@ actions.testWebhook = function()
     webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
     notify(webhook.message)
 end
-local farmTab, status, rewardStatus, webhookStatus
+local farmTab, status, rewardStatus, webhookStatus, performanceStatus
 local serviceLabels={}
 for _, page in ipairs(Pages) do
     local tab = window:Tab({ Name = page.name, Columns = page.columns or 2 })
@@ -6435,6 +6584,7 @@ for _, page in ipairs(Pages) do
     for _, definition in ipairs(page.sections) do
         local section = tab:Section({ Name = definition[1], Side = definition[2] })
         if page.name == "Farm" and definition[1] == "Auto Farm" then status = section:Label("Stopped") end
+        if page.name == "Farm" and definition[1] == "Performance" then performanceStatus = section:Label("Off") end
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
         if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
@@ -6492,12 +6642,69 @@ for _, page in ipairs(Pages) do
     end
 end
 local heartbeat
+local Performance = bundled.Performance()
+local lighting = game:GetService("Lighting")
+local input = game:GetService("UserInputService")
+local optimizer, performanceKey, performanceError
+local performanceBusy, renderDisabled, renderRequested, renderWarning = false, false, false, nil
+
+local function setRenderingDisabled(disabled)
+    if renderDisabled == disabled then return true end
+    local ok = pcall(function() RunService:Set3dRenderingEnabled(not disabled) end)
+    if ok then renderDisabled = disabled end
+    return ok
+end
+
+local function updatePerformance()
+    if performanceBusy then return end
+    performanceBusy = true
+    local ok, message = pcall(function()
+        local values = settings.values
+        local mobileSafe = values.mobileSafe and input.TouchEnabled
+        local limit = mobileSafe and 0 or values.fpsCap
+        local key = tostring(values.boostFPS) .. "/" .. limit .. "/" .. tostring(mobileSafe)
+        if key ~= performanceKey then
+            performanceKey, performanceError = key, nil
+            if optimizer then optimizer:destroy(); optimizer = nil end
+            if state.destroyed then return end
+            if values.boostFPS or limit > 0 then
+                optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting }, {
+                    safeMode = mobileSafe, setFPS = setfpscap or environment.set_fps_cap,
+                    getFPS = getfpscap or environment.get_fps_cap, meshPerformance = Enum.RenderFidelity.Performance,
+                    hiddenParticles = NumberSequence.new(1), pause = task.wait,
+                })
+            end
+        end
+
+        local requested = values.disable3D and not mobileSafe
+        if requested ~= renderRequested then
+            renderRequested = requested
+            renderWarning = not setRenderingDisabled(requested) and "3D rendering control unavailable" or nil
+        end
+        if optimizer then optimizer:step() end
+        performanceStatus:SetText(performanceError or renderWarning or (optimizer and optimizer.warning)
+            or (mobileSafe and "Mobile Safe Mode active")
+            or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
+            or (renderDisabled and "3D rendering off") or (optimizer and "Boost FPS active") or "Off")
+    end)
+    if not ok then
+        if optimizer then pcall(optimizer.destroy, optimizer); optimizer = nil end
+        performanceError = "Performance mode stopped"
+        if not state.destroyed then performanceStatus:SetText(performanceError) end
+        state.performanceError = tostring(message)
+    end
+    performanceBusy = false
+end
+
 local unloadUI = ui.Unload
 function state.unload()
     if state.destroyed then return end
     stop()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
+    setRenderingDisabled(false)
+    while performanceBusy do task.wait() end
+    if optimizer then optimizer:destroy(); optimizer = nil end
     controllers:destroy()
     zones:clear()
     tracker:destroy()
@@ -6651,6 +6858,8 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if not state.destroyed then guard:update(now) end
     if now < nextTick or state.destroyed then return end
     nextTick = now + 0.4
+    updatePerformance()
+    if state.destroyed then return end
     local ok, message = xpcall(function()
         tracker:tick(now)
         webhook:tick(now)

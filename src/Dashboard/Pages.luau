@@ -26,6 +26,12 @@ return {
 			slider("maxLevel", "Max Enemy Level", 0, 100, 0, "Zero allows all levels."),
 			toggle("questFirst", "Quest Targets First", true),
 		} },
+		{ "Performance", 1, {
+			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
+			slider("fpsCap", "FPS Limit", 0, 240, 0, "Zero leaves the FPS cap alone. Other values require executor support."),
+			toggle("disable3D", "Disable 3D Rendering", false, "Hide the 3D world while keeping the hub visible."),
+			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip rendering and FPS hooks, mesh edits and particle clearing."),
+		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
 			toggle("bossRepeat", "Repeat Cleared Boss"), select("bossChoice", "Boss To Repeat", "bosses"),

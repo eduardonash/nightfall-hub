@@ -75,7 +75,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.3.2", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
+local state = { version="1.4.0", running = false, destroyed = false, active = nil, error = nil, attempts = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -291,7 +291,7 @@ actions.testWebhook = function()
     webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
     notify(webhook.message)
 end
-local farmTab, status, rewardStatus, webhookStatus
+local farmTab, status, rewardStatus, webhookStatus, performanceStatus
 local serviceLabels={}
 for _, page in ipairs(Pages) do
     local tab = window:Tab({ Name = page.name, Columns = page.columns or 2 })
@@ -299,6 +299,7 @@ for _, page in ipairs(Pages) do
     for _, definition in ipairs(page.sections) do
         local section = tab:Section({ Name = definition[1], Side = definition[2] })
         if page.name == "Farm" and definition[1] == "Auto Farm" then status = section:Label("Stopped") end
+        if page.name == "Farm" and definition[1] == "Performance" then performanceStatus = section:Label("Off") end
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
         if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
@@ -356,12 +357,69 @@ for _, page in ipairs(Pages) do
     end
 end
 local heartbeat
+local Performance = bundled.Performance()
+local lighting = game:GetService("Lighting")
+local input = game:GetService("UserInputService")
+local optimizer, performanceKey, performanceError
+local performanceBusy, renderDisabled, renderRequested, renderWarning = false, false, false, nil
+
+local function setRenderingDisabled(disabled)
+    if renderDisabled == disabled then return true end
+    local ok = pcall(function() RunService:Set3dRenderingEnabled(not disabled) end)
+    if ok then renderDisabled = disabled end
+    return ok
+end
+
+local function updatePerformance()
+    if performanceBusy then return end
+    performanceBusy = true
+    local ok, message = pcall(function()
+        local values = settings.values
+        local mobileSafe = values.mobileSafe and input.TouchEnabled
+        local limit = mobileSafe and 0 or values.fpsCap
+        local key = tostring(values.boostFPS) .. "/" .. limit .. "/" .. tostring(mobileSafe)
+        if key ~= performanceKey then
+            performanceKey, performanceError = key, nil
+            if optimizer then optimizer:destroy(); optimizer = nil end
+            if state.destroyed then return end
+            if values.boostFPS or limit > 0 then
+                optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting }, {
+                    safeMode = mobileSafe, setFPS = setfpscap or environment.set_fps_cap,
+                    getFPS = getfpscap or environment.get_fps_cap, meshPerformance = Enum.RenderFidelity.Performance,
+                    hiddenParticles = NumberSequence.new(1), pause = task.wait,
+                })
+            end
+        end
+
+        local requested = values.disable3D and not mobileSafe
+        if requested ~= renderRequested then
+            renderRequested = requested
+            renderWarning = not setRenderingDisabled(requested) and "3D rendering control unavailable" or nil
+        end
+        if optimizer then optimizer:step() end
+        performanceStatus:SetText(performanceError or renderWarning or (optimizer and optimizer.warning)
+            or (mobileSafe and "Mobile Safe Mode active")
+            or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
+            or (renderDisabled and "3D rendering off") or (optimizer and "Boost FPS active") or "Off")
+    end)
+    if not ok then
+        if optimizer then pcall(optimizer.destroy, optimizer); optimizer = nil end
+        performanceError = "Performance mode stopped"
+        if not state.destroyed then performanceStatus:SetText(performanceError) end
+        state.performanceError = tostring(message)
+    end
+    performanceBusy = false
+end
+
 local unloadUI = ui.Unload
 function state.unload()
     if state.destroyed then return end
     stop()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
+    setRenderingDisabled(false)
+    while performanceBusy do task.wait() end
+    if optimizer then optimizer:destroy(); optimizer = nil end
     controllers:destroy()
     zones:clear()
     tracker:destroy()
@@ -515,6 +573,8 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if not state.destroyed then guard:update(now) end
     if now < nextTick or state.destroyed then return end
     nextTick = now + 0.4
+    updatePerformance()
+    if state.destroyed then return end
     local ok, message = xpcall(function()
         tracker:tick(now)
         webhook:tick(now)
