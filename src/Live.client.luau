@@ -74,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.3", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.4", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -318,7 +318,7 @@ actions.testWebhook = function()
     webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
     notify(webhook.message)
 end
-local farmTab, status, rewardStatus, webhookStatus, performanceStatus
+local farmTab, status, rewardStatus, webhookStatus, performanceStatus, traitStatus
 local serviceLabels={}
 for _, page in ipairs(Pages) do
     local tab = window:Tab({ Name = page.name, Columns = page.columns or 2 })
@@ -327,6 +327,7 @@ for _, page in ipairs(Pages) do
         local section = tab:Section({ Name = definition[1], Side = definition[2] })
         if page.name == "Farm" and definition[1] == "Auto Farm" then status = section:Label("Stopped") end
         if page.name == "Farm" and definition[1] == "Performance" then performanceStatus = section:Label("Off") end
+        if page.name == "Champions" and definition[1] == "Traits" then traitStatus = section:Label("Ready") end
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
         if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
@@ -551,6 +552,7 @@ local function tick(now)
         if summon then controllerRank=math.min(controllerRank,(table.find(settings.values.priority,"Auto Summon") or 99)-0.5) end
     end
     if not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
+    traitStatus:SetText(controllers.traitMessage or "Ready")
     if controllers.busy then status:SetText(controllers.message); return end
     if not rewards.busy then gameActions:tick(now,maximumRank) end
     for _,label in ipairs(serviceLabels) do label:SetText(gameActions.message) end

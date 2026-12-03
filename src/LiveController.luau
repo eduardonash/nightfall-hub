@@ -45,12 +45,17 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             local allowed=plan.activity=="Champions" or rank<=(maximumRank or math.huge)
             if allowed and not (plan.key and self.completed[plan.key]) and not (record and (record.attempts>=3 or now<record.retryAt)) then selected=plan; break end
         end
-        if not selected then self.message=self.runs.message or reason or "No eligible actions"; self.nextAt=now+1; return end
+        if not selected then
+            self.message=self.runs.message or reason or "No eligible actions"
+            if values.reroll and reason == "Desired trait reached" then self.traitMessage = reason end
+            self.nextAt=now+1
+            return
+        end
         self.busy=true
         self.message=selected.label
         self.startedAt=now
         task.spawn(function()
-            local ok,success,message=pcall(function()
+            local ok,success,message,needsReview=pcall(function()
                 if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
                 if selected.position then
                     local character=Players.LocalPlayer.Character
@@ -65,7 +70,13 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             end)
             if state.destroyed then return end
             self.busy=false
-            self.nextAt=os.clock()+(ok and success and 2 or 5)
+            if selected.flag == "reroll" and (not ok or needsReview) then
+                state.setOption("reroll", false)
+                self.traitMessage = ok and message or "Roll response unconfirmed, check the trait before retrying"
+            elseif selected.flag == "reroll" then
+                self.traitMessage = ok and success and "Reroll confirmed" or "Server rejected the roll"
+            end
+            self.nextAt=os.clock()+(ok and success and (selected.successDelay or 2) or 5)
             if ok and success then
                 if selected.key then self.completed[selected.key]=true end
                 self.message=selected.label.." · completed"

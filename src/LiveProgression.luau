@@ -54,13 +54,37 @@ function Progression.plan(v)
         end
     end
     if v.reroll then
-        local champion = champions[v.traitChampion]
+        local uid = v.traitChampion
+        local champion = champions[uid]
         local slot = v.traitSlot
         if champion and Traits.isSlotUnlocked(champion,slot) then
             local current = (champion.traits or {})[slot]
             if table.find(v.stopTraits,current) then return nil,"Desired trait reached" end
             if (items[Traits.REROLL_CURRENCY] or 0)>=Traits.REROLL_COST then
-                return {flag="reroll",label="Reroll trait",run=function() return request(Network.RerollChampionTrait,v.traitChampion,slot) end}
+                return {flag = "reroll", label = "Reroll trait", successDelay = 0, run = function()
+                    local balance = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
+                    local before = (read("Champions") or {})[uid]
+                    if not before or not Traits.isSlotUnlocked(before, slot) or balance < Traits.REROLL_COST then
+                        return false, "Champion or token balance changed"
+                    end
+                    local oldTrait = (before.traits or {})[slot]
+                    if table.find(v.stopTraits, oldTrait) then return true end
+
+                    local success, reason = request(Network.RerollChampionTrait, uid, slot)
+                    if not success then return false, reason end
+                    local deadline = os.clock() + 2.5
+                    repeat
+                        local updated = (read("Champions") or {})[uid]
+                        local tokens = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
+                        -- A reroll may give the same trait. Wait for the champion update as well as the charge.
+                        if updated and tokens <= balance - Traits.REROLL_COST
+                            and (updated ~= before or (updated.traits or {})[slot] ~= oldTrait) then
+                            return true
+                        end
+                        task.wait(0.05)
+                    until os.clock() >= deadline
+                    return false, "Roll update unconfirmed, check the trait before retrying", true
+                end}
             end
         end
     end

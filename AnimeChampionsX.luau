@@ -5273,13 +5273,37 @@ function Progression.plan(v)
         end
     end
     if v.reroll then
-        local champion = champions[v.traitChampion]
+        local uid = v.traitChampion
+        local champion = champions[uid]
         local slot = v.traitSlot
         if champion and Traits.isSlotUnlocked(champion,slot) then
             local current = (champion.traits or {})[slot]
             if table.find(v.stopTraits,current) then return nil,"Desired trait reached" end
             if (items[Traits.REROLL_CURRENCY] or 0)>=Traits.REROLL_COST then
-                return {flag="reroll",label="Reroll trait",run=function() return request(Network.RerollChampionTrait,v.traitChampion,slot) end}
+                return {flag = "reroll", label = "Reroll trait", successDelay = 0, run = function()
+                    local balance = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
+                    local before = (read("Champions") or {})[uid]
+                    if not before or not Traits.isSlotUnlocked(before, slot) or balance < Traits.REROLL_COST then
+                        return false, "Champion or token balance changed"
+                    end
+                    local oldTrait = (before.traits or {})[slot]
+                    if table.find(v.stopTraits, oldTrait) then return true end
+
+                    local success, reason = request(Network.RerollChampionTrait, uid, slot)
+                    if not success then return false, reason end
+                    local deadline = os.clock() + 2.5
+                    repeat
+                        local updated = (read("Champions") or {})[uid]
+                        local tokens = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
+                        -- A reroll may give the same trait. Wait for the champion update as well as the charge.
+                        if updated and tokens <= balance - Traits.REROLL_COST
+                            and (updated ~= before or (updated.traits or {})[slot] ~= oldTrait) then
+                            return true
+                        end
+                        task.wait(0.05)
+                    until os.clock() >= deadline
+                    return false, "Roll update unconfirmed, check the trait before retrying", true
+                end}
             end
         end
     end
@@ -5714,12 +5738,17 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             local allowed=plan.activity=="Champions" or rank<=(maximumRank or math.huge)
             if allowed and not (plan.key and self.completed[plan.key]) and not (record and (record.attempts>=3 or now<record.retryAt)) then selected=plan; break end
         end
-        if not selected then self.message=self.runs.message or reason or "No eligible actions"; self.nextAt=now+1; return end
+        if not selected then
+            self.message=self.runs.message or reason or "No eligible actions"
+            if values.reroll and reason == "Desired trait reached" then self.traitMessage = reason end
+            self.nextAt=now+1
+            return
+        end
         self.busy=true
         self.message=selected.label
         self.startedAt=now
         task.spawn(function()
-            local ok,success,message=pcall(function()
+            local ok,success,message,needsReview=pcall(function()
                 if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
                 if selected.position then
                     local character=Players.LocalPlayer.Character
@@ -5734,7 +5763,13 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             end)
             if state.destroyed then return end
             self.busy=false
-            self.nextAt=os.clock()+(ok and success and 2 or 5)
+            if selected.flag == "reroll" and (not ok or needsReview) then
+                state.setOption("reroll", false)
+                self.traitMessage = ok and message or "Roll response unconfirmed, check the trait before retrying"
+            elseif selected.flag == "reroll" then
+                self.traitMessage = ok and success and "Reroll confirmed" or "Server rejected the roll"
+            end
+            self.nextAt=os.clock()+(ok and success and (selected.successDelay or 2) or 5)
             if ok and success then
                 if selected.key then self.completed[selected.key]=true end
                 self.message=selected.label.." · completed"
@@ -6830,7 +6865,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.3", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.4", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -7074,7 +7109,7 @@ actions.testWebhook = function()
     webhook:enqueue("test",{message="Anime Champions X connection test"},"test/"..eventSequence,true)
     notify(webhook.message)
 end
-local farmTab, status, rewardStatus, webhookStatus, performanceStatus
+local farmTab, status, rewardStatus, webhookStatus, performanceStatus, traitStatus
 local serviceLabels={}
 for _, page in ipairs(Pages) do
     local tab = window:Tab({ Name = page.name, Columns = page.columns or 2 })
@@ -7083,6 +7118,7 @@ for _, page in ipairs(Pages) do
         local section = tab:Section({ Name = definition[1], Side = definition[2] })
         if page.name == "Farm" and definition[1] == "Auto Farm" then status = section:Label("Stopped") end
         if page.name == "Farm" and definition[1] == "Performance" then performanceStatus = section:Label("Off") end
+        if page.name == "Champions" and definition[1] == "Traits" then traitStatus = section:Label("Ready") end
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
         if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
@@ -7307,6 +7343,7 @@ local function tick(now)
         if summon then controllerRank=math.min(controllerRank,(table.find(settings.values.priority,"Auto Summon") or 99)-0.5) end
     end
     if not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
+    traitStatus:SetText(controllers.traitMessage or "Ready")
     if controllers.busy then status:SetText(controllers.message); return end
     if not rewards.busy then gameActions:tick(now,maximumRank) end
     for _,label in ipairs(serviceLabels) do label:SetText(gameActions.message) end
