@@ -5033,6 +5033,7 @@ local Purchase = require(R.Client.services.ClientPurchaseService)
 local Vip = require(R.Shared.VipPass)
 local Globals=require(R.Client.services.ClientUIService.UIGlobals)
 local Game = {}
+local traitRarityOrder = {common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5, mythic = 6, cosmic = 7, secret = 8}
 function Game.read(key) return Data[key] and Fusion.peek(Data[key]) end
 function Game.world() return Players.LocalPlayer:GetAttribute("OverworldWorldId") end
 function Game.extraPulls()
@@ -5106,12 +5107,14 @@ function Game.catalogs(preferences)
     end
     local Rarities=require(R.Config.RarityConfig)
     for _, id in ipairs(Rarities.ORDER) do add(result.rarities,id,Rarities.getDisplayName(id)) end
+    local traitRanks = {}
     for _, id in ipairs(Traits.ids()) do
         local trait = Traits.get(id)
         local label = trait.displayName
-        if type(trait.rarity) == "string" and trait.rarity ~= "" then
-            local rarity = trait.rarity:lower():gsub("%f[%a]%l", string.upper)
-            label ..= " · " .. rarity
+        local rarity = type(trait.rarity) == "string" and trait.rarity:lower() or ""
+        traitRanks[tostring(id)] = traitRarityOrder[rarity] or 0
+        if rarity ~= "" then
+            label ..= " · " .. rarity:gsub("%f[%a]%l", string.upper)
         end
         add(result.traits, id, label)
     end
@@ -5119,7 +5122,18 @@ function Game.catalogs(preferences)
     for id in pairs(Bosses.getAll()) do add(result.bosses,id,Bosses.getName(id)) end
     for _, id in ipairs(Raid.getBaseIds()) do add(result.raids,id,Raid.getBase(id).displayName) end
     for _, id in ipairs(Raid.getBoonIds()) do add(result.cards,id,Raid.getBoon(id).name) end
-    for _, list in pairs(result) do table.sort(list,function(a,b)return a.label<b.label end) end
+    for name, list in pairs(result) do
+        if name == "traits" then
+            table.sort(list, function(a, b)
+                local aRank, bRank = traitRanks[a.id], traitRanks[b.id]
+                if aRank ~= bRank then return aRank > bRank end
+                if a.label ~= b.label then return a.label < b.label end
+                return a.id < b.id
+            end)
+        else
+            table.sort(list, function(a, b) return a.label < b.label end)
+        end
+    end
     return result
 end
 function Game.new(state,settings)
@@ -6873,7 +6887,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.5", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.6", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
