@@ -5106,7 +5106,15 @@ function Game.catalogs(preferences)
     end
     local Rarities=require(R.Config.RarityConfig)
     for _, id in ipairs(Rarities.ORDER) do add(result.rarities,id,Rarities.getDisplayName(id)) end
-    for _, id in ipairs(Traits.ids()) do add(result.traits,id,Traits.get(id).displayName) end
+    for _, id in ipairs(Traits.ids()) do
+        local trait = Traits.get(id)
+        local label = trait.displayName
+        if type(trait.rarity) == "string" and trait.rarity ~= "" then
+            local rarity = trait.rarity:lower():gsub("%f[%a]%l", string.upper)
+            label ..= " · " .. rarity
+        end
+        add(result.traits, id, label)
+    end
     for _, id in ipairs(Traits.slotIds()) do add(result.slots,id,tostring(id)) end
     for id in pairs(Bosses.getAll()) do add(result.bosses,id,Bosses.getName(id)) end
     for _, id in ipairs(Raid.getBaseIds()) do add(result.raids,id,Raid.getBase(id).displayName) end
@@ -6865,7 +6873,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.4", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.5", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -7154,7 +7162,7 @@ for _, page in ipairs(Pages) do
                         config.ItemTooltips[item.label]=item.description or item.label
                     end
                     config.Default = map(config.Default, catalogs[field.catalog])
-                    if field.id=="statsResources" then config.Search=true end
+                    if field.id == "statsResources" or field.id == "stopTraits" then config.Search = true end
                 end
                 config.Callback = function(value)
                     if syncing or state.destroyed then return end

@@ -74,7 +74,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.4", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.5", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -363,7 +363,7 @@ for _, page in ipairs(Pages) do
                         config.ItemTooltips[item.label]=item.description or item.label
                     end
                     config.Default = map(config.Default, catalogs[field.catalog])
-                    if field.id=="statsResources" then config.Search=true end
+                    if field.id == "statsResources" or field.id == "stopTraits" then config.Search = true end
                 end
                 config.Callback = function(value)
                     if syncing or state.destroyed then return end

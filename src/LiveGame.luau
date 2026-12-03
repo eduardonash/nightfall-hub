@@ -95,7 +95,15 @@ function Game.catalogs(preferences)
     end
     local Rarities=require(R.Config.RarityConfig)
     for _, id in ipairs(Rarities.ORDER) do add(result.rarities,id,Rarities.getDisplayName(id)) end
-    for _, id in ipairs(Traits.ids()) do add(result.traits,id,Traits.get(id).displayName) end
+    for _, id in ipairs(Traits.ids()) do
+        local trait = Traits.get(id)
+        local label = trait.displayName
+        if type(trait.rarity) == "string" and trait.rarity ~= "" then
+            local rarity = trait.rarity:lower():gsub("%f[%a]%l", string.upper)
+            label ..= " · " .. rarity
+        end
+        add(result.traits, id, label)
+    end
     for _, id in ipairs(Traits.slotIds()) do add(result.slots,id,tostring(id)) end
     for id in pairs(Bosses.getAll()) do add(result.bosses,id,Bosses.getName(id)) end
     for _, id in ipairs(Raid.getBaseIds()) do add(result.raids,id,Raid.getBase(id).displayName) end
