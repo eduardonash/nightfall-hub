@@ -63,13 +63,16 @@ function Targeting.allowed(enemy, settings, ignoreSelection)
     return selected and withinLevel
 end
 
-function Targeting.less(a, b, settings, inRaid)
-    if settings.raidBossFirst and inRaid and a.boss ~= b.boss then return a.boss end
+function Targeting.less(a, b, settings, mode)
+    if settings.raidBossFirst and mode == "raid" and a.boss ~= b.boss then return a.boss end
     if a.questTarget ~= b.questTarget then return a.questTarget end
     local ap = table.find(settings.preferred, a.selectionId or a.character) or math.huge
     local bp = table.find(settings.preferred, b.selectionId or b.character) or math.huge
     if ap ~= bp then return ap < bp end
     if settings.shiny and a.shiny ~= b.shiny then return a.shiny end
+    if settings.biggerGroupsFirst and mode == "overworld" and a.remaining ~= b.remaining then
+        return a.remaining > b.remaining
+    end
     local metric = metrics[settings.targetingMode]
     if metric then
         local av, bv = a[metric.field], b[metric.field]

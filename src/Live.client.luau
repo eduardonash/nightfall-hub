@@ -74,14 +74,14 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.6", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.7", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
 local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
-local target, targetSince
+local target, targetSince, teamWaitUntil
 for _, page in ipairs(Pages) do
     for _, section in ipairs(page.sections) do
         for _, field in ipairs(section[3]) do
@@ -373,7 +373,7 @@ for _, page in ipairs(Pages) do
                     if field.id == "farm" then applyFarmToggle(value) end
                     if updateView and (field.id == "blackScreen" or field.id == "mobileSafe") then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
-                    if field.id=="targetingMode" or field.id=="enemyCategory" then target=nil end
+                    if field.id=="targetingMode" or field.id=="enemyCategory" or field.id=="biggerGroupsFirst" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
                     if field.id=="banner" then actions.refresh()end
                     if connected[field.id] then rewards:reset() end
@@ -597,19 +597,20 @@ local function tick(now)
         end
     end
     table.sort(candidates, function(a,b)
-        return Targeting.less(a,b,values,mode=="raid")
+        return Targeting.less(a,b,values,mode)
     end)
     local enemy
     for _, candidate in ipairs(candidates) do if candidate.id == target then enemy = candidate break end end
     enemy = enemy or candidates[1]
     if not enemy then state.active = nil; target = nil; status:SetText("No eligible enemies within 1000 studs. Check enemy category, selected types and level cap."); return end
-    if enemy.id ~= target then target, targetSince = enemy.id, now end
+    if enemy.id ~= target then target, targetSince, teamWaitUntil = enemy.id, now, nil end
     if now - targetSince > 90 then
         target = nil; network.RetreatUnits:FireServer(); cooldown = now + 5
         state.error = "Target timed out. Retrying in 5 seconds"; return
     end
     state.active = "Auto Farm"
     local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    local waitForTeam = mode == "raid" and values.raidWaitForTeam or mode == "overworld" and values.waitForTeam
     state.overlayActivity = activity .. " · " .. enemy.label
     status:SetText(activity .. " · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
     if enemy.distance > 12 then
@@ -618,11 +619,20 @@ local function tick(now)
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         enemy.distance = (enemy.position - root.Position).Magnitude
+        if waitForTeam then teamWaitUntil = teamWaitUntil or now + 6 end
     end
     local engaged = focus.resolve()
     if enemy.distance <= range and not (engaged and engaged.packSet[enemy.id]) and now - lastOrder >= 2 then
+        if waitForTeam and teamWaitUntil and now < teamWaitUntil and not controllers:teamNear(root.Position) then
+            state.overlayActivity = activity .. " · Waiting for team"
+            status:SetText(state.overlayActivity)
+            return
+        end
         local serverId = replicator:get_server_entity(enemy.id)
-        if serverId then network.EngagePack:FireServer(serverId); lastOrder = now end
+        if serverId then
+            network.EngagePack:FireServer(serverId)
+            lastOrder, teamWaitUntil = now, now
+        end
     end
 end
 local nextOverlay = 0
@@ -678,7 +688,7 @@ state.setOption = function(id, value)
     if id == "blackScreen" or id == "mobileSafe" then updateView(true) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
-    if id=="targetingMode" or id=="enemyCategory" then target=nil end
+    if id=="targetingMode" or id=="enemyCategory" or id=="biggerGroupsFirst" then target=nil end
     if connected[id] then rewards:reset() end
     if settings.fields[id].kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
     sync()

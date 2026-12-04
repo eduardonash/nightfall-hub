@@ -18,4 +18,21 @@ assert(not Targeting.instanceCombat(nil,settings,true))
 local boss={special=true,character="mission_boss",level=80}
 assert(not Targeting.allowed(boss,settings))
 assert(Targeting.allowed(boss,settings,Targeting.instanceCombat("stage",settings,true)))
+local near={id=1,character="near",remaining=1,distance=10}
+local group={id=2,character="group",remaining=4,distance=30,shiny=true}
+settings.preferred={}
+assert(Targeting.less(near,group,settings,"overworld"))
+settings.biggerGroupsFirst=true
+assert(Targeting.less(group,near,settings,"overworld"))
+assert(Targeting.less(near,group,settings,"raid"))
+near.questTarget=true
+assert(Targeting.less(near,group,settings,"overworld"))
+near.questTarget=nil
+settings.preferred={"near"}
+assert(Targeting.less(near,group,settings,"overworld"))
+settings.preferred={}
+settings.shiny=true
+group.remaining=1
+near.remaining=5
+assert(Targeting.less(group,near,settings,"overworld"))
 print("Subplace combat routing and required mission/raid enemy targeting checks passed")

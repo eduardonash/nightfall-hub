@@ -6,15 +6,19 @@ local world=require(R.Shared.ecs.world)
 local Packs=require(R.Shared.combat.Packs)
 local Network=require(R.Network)
 local Controller={}
+local function ownedPack()
+    for id, player in world:query(C.Player) do
+        if player == Players.LocalPlayer then return Packs.ownedPack(id) end
+    end
+end
+
 function Controller.new(state,settings,Progression,Loot,Runs,emit)
     local self={busy=false,message="Ready",nextAt=0,completed={},failures={},connections={}}
     self.runs=Runs.new(state,settings,emit)
     function self:destroy() self.runs:destroy() end
     function self:collectDrops() Loot.magnet(settings.values) end
     function self:teamHealth()
-        local playerEntity
-        for id,player in world:query(C.Player) do if player==Players.LocalPlayer then playerEntity=id; break end end
-        local pack=playerEntity and Packs.ownedPack(playerEntity)
+        local pack=ownedPack()
         if not pack then return 0 end
         local health,maximum=0,0
         for _,member in ipairs(Packs.members(pack)) do
@@ -22,6 +26,19 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             maximum+=world:get(member,C.MaxHealth) or 0
         end
         return maximum>0 and health/maximum*100 or 0
+    end
+    function self:teamNear(position)
+        local pack = ownedPack()
+        if not pack then return false end
+        local alive = 0
+        for _, member in ipairs(Packs.members(pack)) do
+            if (world:get(member, C.CurrentHealth) or 1) > 0 then
+                local memberPosition = world:get(member, C.Position)
+                if typeof(memberPosition) ~= "Vector3" or (memberPosition - position).Magnitude > 24 then return false end
+                alive += 1
+            end
+        end
+        return alive > 0
     end
     function self:reset()
         table.clear(self.failures)
