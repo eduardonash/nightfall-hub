@@ -1988,12 +1988,15 @@ function Components.Dropdown(data)
 
 	local searchInput
 	if data.Search then
-		local searchBg = Create("Frame", { Parent = popup.Frame, BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 0, BorderSizePixel = 0 })
+		local searchBg = Create("Frame", { Parent = popup.Frame, BackgroundColor3 = Theme.Values.Element,
+			Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 0, BorderSizePixel = 0,
+			ZIndex = popup.Frame.ZIndex + 1, ThemeTag = { BackgroundColor3 = "Element" } })
+		Corner(searchBg, 3)
 		searchInput = Create("TextBox", { Parent = searchBg, FontFace = GetFont(), TextSize = 13,
-			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
+			Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 1, 0),
+			BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false, ZIndex = searchBg.ZIndex + 1,
 			TextColor3 = Color3.fromRGB(235, 235, 235), TextXAlignment = Enum.TextXAlignment.Left,
-			PlaceholderText = "search..", PlaceholderColor3 = Color3.fromRGB(185, 185, 185), BorderSizePixel = 0,
+			PlaceholderText = "Search", PlaceholderColor3 = Color3.fromRGB(185, 185, 185), BorderSizePixel = 0,
 			ThemeTag = { TextColor3 = "Text", PlaceholderColor3 = "Placeholder Text" } })
 	end
 
