@@ -14,6 +14,6 @@ Farm → Auto Farm: Bigger Groups First prioritizes packs by the number of enemi
 
 Farm → Zone Queue: add markers in placement order, then enable Use Zone Queue and Auto Farm. Zones have a 25-stud radius and are kept per world for the current hub session.
 
-Farm → Performance: enable Boost FPS to reduce cosmetic effects. Enable FPS Limit is a separate opt-in on desktop and mobile and requires executor support. Black Screen Mode uses the raid runner’s layout for farming activity, enemies left, session gains and hourly rates. The hub remains above it, and Show Game restores your view. Tracked Materials sets the currencies shown in the overlay, floating panel and session reports. Gems and Gold are selected by default. Mobile Safe Mode keeps 3D rendering on and skips mesh edits and particle clearing. Turning off a control or unloading the hub restores the settings it changed.
+Farm → Performance covers Boost FPS, the optional FPS limit and Black Screen Mode. On touch devices, Settings → Mobile Compatibility includes Mobile Safe Mode. It defaults to on and keeps 3D rendering enabled while skipping mesh edits and particle clearing.
 
-Webhook → Discord: paste a webhook URL and tap Test Webhook or Send Stats Now. You can test delivery before turning on automatic reports.
+Webhook → Discord Connection is where you enter your URL and test delivery. Session Stats contains Tracked Materials for the overlay, floating panel and Discord reports. Gems and Gold are selected by default. Stats Reports contains the report schedule and Send Stats Now. Event Alerts contains run and summon notifications.

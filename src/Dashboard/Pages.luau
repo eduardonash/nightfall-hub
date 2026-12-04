@@ -4,8 +4,8 @@ end
 local function slider(id, name, min, max, default, info)
 	return { id = id, name = name, default = default, kind = "Slider", min = min, max = max, info = info }
 end
-local function select(id, name, catalog, multi, default)
-	return { id = id, name = name, catalog = catalog, multi = multi, default = default or (multi and {} or ""), kind = "Dropdown" }
+local function select(id, name, catalog, multi, default, info)
+	return { id = id, name = name, catalog = catalog, multi = multi, default = default or (multi and {} or ""), kind = "Dropdown", info = info }
 end
 local function input(id, name, default, placeholder)
 	return { id = id, name = name, default = default, placeholder = placeholder, kind = "Textbox" }
@@ -34,8 +34,6 @@ return {
 			toggle("limitFPS", "Enable FPS Limit", false, "Apply the chosen cap. Turning this off keeps your chosen number."),
 			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
 			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering. Mobile Safe Mode keeps rendering on."),
-			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}),
-			toggle("mobileSafe", "Mobile Safe Mode", true, "Touch clients skip the 3D rendering hook, mesh edits and particle clearing. FPS Limit is a separate opt-in."),
 		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
@@ -111,14 +109,28 @@ return {
 	{ name = "Shops", sections = {
 		{ "Merchant", 1, { select("offers", "Offers", "offers", true), toggle("buy", "Auto Buy") } },
 	} },
-	{ name = "Webhook", columns = 1, sections = {
-		{ "Discord", 1, {
+	{ name = "Webhook", sections = {
+		{ "Discord Connection", 1, {
 			{ id = "webhookAddress", name = "Webhook URL", kind = "WebhookAddress" },
-			toggle("webhook", "Enable Webhook"), toggle("runResults", "Run Results", true),
+			toggle("webhook", "Enable Automatic Messages", false, "Enables Discord event alerts and scheduled stats reports. Manual sends are always available."),
+			button("testWebhook", "Test Connection"),
+			input("discordUser", "Mention User ID", "", "Optional numeric ID"),
+			toggle("everyone", "Mention Everyone", false, "Adds an @everyone mention to messages sent to this webhook."),
+		} },
+		{ "Session Stats", 2, {
+			select("statsResources", "Tracked Materials", "statsResources", true, {"gems", "gold"}, "Applies to the floating panel, black screen overlay and Discord stats reports."),
+			toggle("showTracker", "Show Stats Panel", true, "Show the floating session stats panel."),
+			button("resetStats", "Reset Session Stats"),
+		} },
+		{ "Stats Reports", 2, {
+			toggle("statsWebhook", "Send Scheduled Reports", false, "Sends session stats for the tracked materials when automatic messages are enabled."),
+			slider("statsInterval", "Report Interval (seconds)", 60, 3600, 300),
+			button("sendStats", "Send Stats Now"),
+		} },
+		{ "Event Alerts", 1, {
+			toggle("runResults", "Run Results", true),
 			toggle("rareSummons", "Rare Summons", true),
 			select("summonRarities", "Summon Rarities", "rarities", true, { "epic", "legendary", "mythic" }),
-			input("discordUser", "Discord User ID", "", "Optional numeric ID"),
-			toggle("everyone", "Mention @everyone"), button("testWebhook", "Test Webhook"),
 		} },
 	} },
 	{ name = "Priority", columns = 1, sections = { { "Activity order", 1, {}, "priority" } } },

@@ -41,4 +41,24 @@ assert(not prefs.values.blackScreen)
 assert(not prefs.values.biggerGroupsFirst and not prefs.values.waitForTeam and not prefs.values.raidWaitForTeam)
 prefs:restore({biggerGroupsFirst=true,waitForTeam=true}, {}, {})
 assert(prefs.values.biggerGroupsFirst and prefs.values.waitForTeam and not prefs.values.raidWaitForTeam)
+local resources = {statsResources={{id="gems"},{id="gold"},{id="raid_medal"}}}
+prefs:restore({}, resources, {})
+assert(prefs.values.mobileSafe and table.concat(prefs.values.statsResources, ",") == "gems,gold")
+prefs:restore({
+	mobileSafe=false, statsResources={"raid_medal"}, showTracker=false, statsWebhook=true,
+	statsInterval=600, webhook=true, rareSummons=false,
+}, resources, {})
+assert(not prefs.values.mobileSafe and table.concat(prefs.values.statsResources, ",") == "raid_medal")
+assert(not prefs.values.showTracker and prefs.values.statsWebhook and prefs.values.statsInterval==600)
+assert(prefs.values.webhook and not prefs.values.rareSummons)
+local groups = {}
+for _, page in ipairs(Pages) do
+	for _, section in ipairs(page.sections) do
+		for _, field in ipairs(section[3]) do groups[field.id] = {page.name, section[1]} end
+	end
+end
+assert(groups.mobileSafe == nil)
+assert(table.concat(groups.statsResources, "/") == "Webhook/Session Stats")
+assert(groups.testWebhook[2] == "Discord Connection" and groups.sendStats[2] == "Stats Reports")
+assert(groups.runResults[2] == "Event Alerts")
 print('Dynamic summon settings and native-rule lineup planning checks passed')

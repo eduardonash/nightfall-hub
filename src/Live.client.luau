@@ -46,15 +46,6 @@ for _,page in ipairs(Pages) do
             {id="inspect",name="Show Unit Details",kind="Button"},
         }})
     end
-    if page.name=="Webhook" then
-        table.insert(page.sections,{"Stats Tracker",1,{
-            {id="showTracker",name="Show Stats Panel",kind="Toggle",default=true},
-            {id="statsWebhook",name="Send Stats Reports",kind="Toggle",default=false},
-            {id="statsInterval",name="Report Interval",kind="Slider",min=60,max=3600,default=300,info="Seconds between Discord reports. Enable Webhook must also be on."},
-            {id="sendStats",name="Send Stats Now",kind="Button"},
-            {id="resetStats",name="Reset Session Stats",kind="Button"},
-        }})
-    end
 end
 local Settings = bundled.Settings()
 local OrderList = bundled.OrderList()
@@ -74,7 +65,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.7", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.8", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
@@ -329,7 +320,7 @@ for _, page in ipairs(Pages) do
         if page.name == "Farm" and definition[1] == "Performance" then performanceStatus = section:Label("Off") end
         if page.name == "Champions" and definition[1] == "Traits" then traitStatus = section:Label("Ready") end
         if page.name == "Quests" and definition[1] == "Quests" then rewardStatus = section:Label("Checking quests and rewards") end
-        if page.name=="Webhook" and definition[1]=="Discord" then webhookStatus=section:Label("Webhook off") end
+        if page.name == "Webhook" and definition[1] == "Discord Connection" then webhookStatus = section:Label(webhook.message) end
         if (page.name=="Summon" and definition[1]=="Auto Summon") or page.name=="Shops" then table.insert(serviceLabels,section:Label("Ready")) end
         if page.name=="Summon" and definition[1]=="Auto Summon" then
             local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
@@ -352,7 +343,7 @@ for _, page in ipairs(Pages) do
                     Placeholder = "Paste your Discord webhook URL", Callback = function(value) webhook:setAddress(value) end })
             else
                 local config = { Name = field.name, Flag = "live." .. field.id, Default = settings.values[field.id],
-                    Min = field.min, Max = field.max, Finished = field.kind == "Textbox",
+                    Min = field.min, Max = field.max, Finished = field.kind == "Textbox", Placeholder = field.placeholder,
                     Tooltip = field.info }
                 if field.id=="bossReady" or field.id=="missionReady" then config.Tooltip="Wait until every equipped champion reaches the displayed enemy level." end
                 if field.id=="pulls" then config.Tooltip="Maximum follows your purchased summon capacity.";config.Decimals=1 end
@@ -371,7 +362,7 @@ for _, page in ipairs(Pages) do
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
                     if field.id == "farm" then applyFarmToggle(value) end
-                    if updateView and (field.id == "blackScreen" or field.id == "mobileSafe") then updateView(true) end
+                    if updateView and field.id == "blackScreen" then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
                     if field.id=="targetingMode" or field.id=="enemyCategory" or field.id=="biggerGroupsFirst" then target=nil end
                     if field.id=="equippedOnly" then actions.refresh() end
@@ -418,7 +409,7 @@ updateView = function(force)
     end
     performanceStatus:SetText(warning or performanceError or (optimizer and optimizer.warning)
         or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
-        or (safe and "Mobile Safe Mode active")
+        or (safe and (values.blackScreen or values.boostFPS) and "Mobile Safe Mode active")
         or (rendering.disabled and "3D rendering off")
         or (optimizer and "Boost FPS active") or "Off")
 end
@@ -722,11 +713,14 @@ function ui:LoadConfig(raw)
         local values = type(profile.__Preferences)=="table" and profile.__Preferences or table.clone(settings.values)
         if type(profile.__Preferences)~="table" then
             for id, field in pairs(settings.fields) do
+                if id == "mobileSafe" then continue end
                 local value = self:GetFlag("live." .. id)
                 if field.catalog then value = map(value, catalogs[field.catalog], true) end
                 values[id] = value
             end
+            values.mobileSafe = nil
         end
+        if values.mobileSafe == nil then values.mobileSafe = profile["live.mobileSafe"] end
         values.priority = profile.__ActivityPriority or values.priority
         values.cards = profile.__RaidCards or values.cards
         values.farm = false
@@ -739,5 +733,15 @@ function ui:LoadConfig(raw)
     return ok, message
 end
 function ui:Unload() state.unload() end
-ui:CreateSettingsPage(window)
+local settingsTab = ui:CreateSettingsPage(window)
+if input.TouchEnabled then
+    local field = settings.fields.mobileSafe
+    local compatibility = settingsTab:Section({ Name = "Mobile Compatibility", Side = 2 })
+    controls.mobileSafe = compatibility:Toggle({
+        Name = field.name, Flag = "live.mobileSafe", Default = settings.values.mobileSafe, Tooltip = field.info,
+        Callback = function(value)
+            if not syncing and not state.destroyed then state.setOption("mobileSafe", value) end
+        end,
+    })
+end
 notify("Loaded. Choose a targeting mode and enable Auto Farm. Enemy selection is optional.")
