@@ -22,6 +22,7 @@ local Purchase = require(R.Client.services.ClientPurchaseService)
 local Vip = require(R.Shared.VipPass)
 local Globals=require(R.Client.services.ClientUIService.UIGlobals)
 local Game = {}
+Game.shopQuantityLimit = Merchants.maxQuantity
 local traitRarityOrder = {common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5, mythic = 6, cosmic = 7, secret = 8}
 function Game.read(key) return Data[key] and Fusion.peek(Data[key]) end
 function Game.world() return Players.LocalPlayer:GetAttribute("OverworldWorldId") end
@@ -212,7 +213,9 @@ function Game.new(state,settings)
                     local weekly=(Game.read("MerchantWeeklyBuys") or {})[Merchants.weeklyKey(merchantId,offer.itemId)]
                     local left=Merchants.weeklyLeft(offer,weekly,Quests.dailyWeekOf(workspace:GetServerTimeNow()))
                     local reserve=merchant.currencyId=="gold" and tonumber(v.keepGold) or 0
-                    if (not left or left>=quantity) and (items[merchant.currencyId] or 0)-reserve>=Merchants.getTotalPrice(offer,quantity) then
+                    local budget=math.max(0,(items[merchant.currencyId] or 0)-reserve)
+                    local available=Merchants.getMaxAffordableQuantity(offer,budget,left)
+                    if quantity<=available and Merchants.isPurchaseQuantityValid(offer,quantity) then
                         submit(string.format("Buy %d × %s",quantity,Items.get(offer.itemId).displayName),function()
                             return Network.PurchaseMerchantOffer:InvokeServer(merchantId,tonumber(index),quantity)
                         end); return
