@@ -4576,7 +4576,7 @@ return {
 	{ name = "Shops", sections = {
 		{ "Merchant", 1, {
 			select("offers", "Offers", "offers", true),
-			slider("shopQuantity", "Packs per Purchase", 1, 1, 1, "Uses the game's purchase limit. Auto Buy checks the selected offer's stock and affordability."),
+			slider("shopQuantity", "Amount", 1, 1, 1, "Uses the game's purchase limit. Auto Buy checks the selected offer's stock and affordability."),
 			toggle("buy", "Auto Buy"),
 		} },
 	} },
@@ -6927,7 +6927,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.11", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.12", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit

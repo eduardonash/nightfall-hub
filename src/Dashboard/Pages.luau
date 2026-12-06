@@ -109,7 +109,7 @@ return {
 	{ name = "Shops", sections = {
 		{ "Merchant", 1, {
 			select("offers", "Offers", "offers", true),
-			slider("shopQuantity", "Packs per Purchase", 1, 1, 1, "Uses the game's purchase limit. Auto Buy checks the selected offer's stock and affordability."),
+			slider("shopQuantity", "Amount", 1, 1, 1, "Uses the game's purchase limit. Auto Buy checks the selected offer's stock and affordability."),
 			toggle("buy", "Auto Buy"),
 		} },
 	} },
