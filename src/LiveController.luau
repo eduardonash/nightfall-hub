@@ -86,6 +86,8 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                 if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
                 return selected.run(function()
                     if not state.destroyed then return settings.values end
+                end, function(message)
+                    self.traitMessage = message
                 end)
             end)
             if state.destroyed then return end

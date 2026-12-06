@@ -63,8 +63,11 @@ function Progression.plan(v)
             local current = (champion.traits or {})[slot]
             if table.find(v.stopTraits,current) then return nil,"Desired trait reached" end
             if (items[Traits.REROLL_CURRENCY] or 0)>=Traits.REROLL_COST then
-                return {flag = "reroll", label = "Rerolling trait", successDelay = 0, run = function(currentSettings)
+                return {flag = "reroll", label = "Rerolling trait", successDelay = 0, run = function(currentSettings, updateStatus)
+                    local interval, nextRollAt, consecutiveLimits = 1, 0, 0
                     while true do
+                        local delay = nextRollAt - os.clock()
+                        if delay > 0 then task.wait(delay) end
                         local currentValues = currentSettings()
                         if not currentValues or not currentValues.reroll or currentValues.traitChampion ~= uid
                             or currentValues.traitSlot ~= slot or #currentValues.stopTraits == 0 then
@@ -79,12 +82,27 @@ function Progression.plan(v)
                         if table.find(currentValues.stopTraits, oldTrait) then return true, "Desired trait reached" end
                         if balance < Traits.REROLL_COST then return true, "Out of trait tokens" end
 
+                        updateStatus("Rerolling trait")
                         local result = Network.RerollChampionTrait:InvokeServer(uid, slot)
+                        nextRollAt = os.clock() + interval
                         if type(result) ~= "table" or result.success ~= true then
                             local reason = type(result) == "table" and result.reason or nil
+                            local template = type(reason) == "table" and reason.template or reason
+                            if type(template) == "string" and template:lower():match("^%s*slow down[%p%s]*$") then
+                                consecutiveLimits += 1
+                                if consecutiveLimits >= 3 then
+                                    return false, "Game is still rate limiting rolls. Auto Reroll paused.", true
+                                end
+                                local backoff = 2 ^ consecutiveLimits
+                                interval = math.max(interval, backoff)
+                                nextRollAt = os.clock() + backoff
+                                updateStatus(string.format("Game rate limit. Waiting %ds", backoff))
+                                continue
+                            end
                             if type(reason) == "table" then reason = Localize.PlayerText.show(reason) end
                             return false, type(reason) == "string" and reason or "Server rejected the roll", true
                         end
+                        consecutiveLimits = 0
                         local rolled = result.traitId
                         if type(rolled) ~= "string" or rolled == "" then
                             return false, "Server did not report the rolled trait", true
