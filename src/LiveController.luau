@@ -64,12 +64,13 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
         end
         if not selected then
             self.message=self.runs.message or reason or "No eligible actions"
-            if values.reroll and reason == "Desired trait reached" then self.traitMessage = reason end
+            if values.reroll and reason then self.traitMessage = reason end
             self.nextAt=now+1
             return
         end
         self.busy=true
         self.message=selected.label
+        if selected.flag == "reroll" then self.traitMessage = selected.label end
         self.startedAt=now
         task.spawn(function()
             local ok,success,message,needsReview=pcall(function()
@@ -83,7 +84,9 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                     task.wait(0.3)
                 end
                 if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
-                return selected.run()
+                return selected.run(function()
+                    if not state.destroyed then return settings.values end
+                end)
             end)
             if state.destroyed then return end
             self.busy=false
@@ -91,7 +94,10 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                 state.setOption("reroll", false)
                 self.traitMessage = ok and message or "Roll response unconfirmed, check the trait before retrying"
             elseif selected.flag == "reroll" then
-                self.traitMessage = ok and success and "Reroll confirmed" or "Server rejected the roll"
+                if success and (message == "Desired trait reached" or message == "Out of trait tokens") then
+                    state.setOption("reroll", false)
+                end
+                self.traitMessage = success and message or "Server rejected the roll"
             end
             self.nextAt=os.clock()+(ok and success and (selected.successDelay or 2) or 5)
             if ok and success then

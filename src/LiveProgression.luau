@@ -54,6 +54,7 @@ function Progression.plan(v)
         end
     end
     if v.reroll then
+        if #v.stopTraits == 0 then return nil, "Select a trait to stop on" end
         local uid = v.traitChampion
         local champion = champions[uid]
         local slot = v.traitSlot
@@ -61,31 +62,42 @@ function Progression.plan(v)
             local current = (champion.traits or {})[slot]
             if table.find(v.stopTraits,current) then return nil,"Desired trait reached" end
             if (items[Traits.REROLL_CURRENCY] or 0)>=Traits.REROLL_COST then
-                return {flag = "reroll", label = "Reroll trait", successDelay = 0, run = function()
-                    local balance = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
-                    local before = (read("Champions") or {})[uid]
-                    if not before or not Traits.isSlotUnlocked(before, slot) or balance < Traits.REROLL_COST then
-                        return false, "Champion or token balance changed"
-                    end
-                    local oldTrait = (before.traits or {})[slot]
-                    if table.find(v.stopTraits, oldTrait) then return true end
-
-                    local success, reason = request(Network.RerollChampionTrait, uid, slot)
-                    if not success then return false, reason end
-                    local deadline = os.clock() + 2.5
-                    repeat
-                        local updated = (read("Champions") or {})[uid]
-                        local tokens = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
-                        -- A reroll may give the same trait. Wait for the champion update as well as the charge.
-                        if updated and tokens <= balance - Traits.REROLL_COST
-                            and (updated ~= before or (updated.traits or {})[slot] ~= oldTrait) then
-                            return true
+                return {flag = "reroll", label = "Rerolling trait", successDelay = 0, run = function(currentSettings)
+                    while true do
+                        local currentValues = currentSettings()
+                        if not currentValues or not currentValues.reroll or currentValues.traitChampion ~= uid
+                            or currentValues.traitSlot ~= slot or #currentValues.stopTraits == 0 then
+                            return true, "Reroll stopped"
                         end
-                        task.wait(0.05)
-                    until os.clock() >= deadline
-                    return false, "Roll update unconfirmed, check the trait before retrying", true
+                        local balance = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
+                        local before = (read("Champions") or {})[uid]
+                        if not before or not Traits.isSlotUnlocked(before, slot) or Fusion.peek(UIGlobals.TeamChangeBlock) then
+                            return false, "Champion or trait slot is unavailable"
+                        end
+                        local oldTrait = (before.traits or {})[slot]
+                        if table.find(currentValues.stopTraits, oldTrait) then return true, "Desired trait reached" end
+                        if balance < Traits.REROLL_COST then return true, "Out of trait tokens" end
+
+                        local success, reason = request(Network.RerollChampionTrait, uid, slot)
+                        if not success then return false, reason end
+                        local deadline = os.clock() + 2.5
+                        local confirmed = false
+                        repeat
+                            local updated = (read("Champions") or {})[uid]
+                            local tokens = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
+                            -- A reroll may give the same trait. Wait for the champion update as well as the charge.
+                            if updated and tokens <= balance - Traits.REROLL_COST
+                                and (updated ~= before or (updated.traits or {})[slot] ~= oldTrait) then
+                                confirmed = true
+                                break
+                            end
+                            task.wait(0.05)
+                        until os.clock() >= deadline
+                        if not confirmed then return false, "Roll update unconfirmed, check the trait before retrying", true end
+                    end
                 end}
             end
+            return nil, "Out of trait tokens"
         end
     end
     for uid,champion in pairs(champions) do

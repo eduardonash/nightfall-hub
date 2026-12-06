@@ -62,7 +62,7 @@ return {
 		{ "Traits", 1, {
 			select("traitChampion", "Champions", "champions"), button("refreshTrait", "Refresh Champions"),
 			select("traitSlot", "Trait Slot", "slots", false, "1"), select("stopTraits", "Stop On Traits", "traits", true),
-			toggle("reroll", "Auto Reroll Trait"),
+			toggle("reroll", "Auto Reroll Trait", false, "Keeps rolling until a selected trait appears. Any trait outside Stop On Traits can be replaced."),
 		} },
 		{ "Leveling", 2, {
 			toggle("feed", "Auto Feed Team"), select("fruits", "Fruits", "fruits", true),
