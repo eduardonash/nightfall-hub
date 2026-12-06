@@ -15,6 +15,7 @@ local Quests=require(R.Config.Quests)
 local QuestLogic=require(R.Shared.QuestLogic)
 local QuestContext=require(R.Client.services.ClientQuestContext)
 local Items=require(R.Shared.ItemDefs)
+local Localize=require(R.Packages.Localize)
 local Progression = {}
 local Lineup=bundled.LiveLineup()
 local function read(key) return Fusion.peek(Data[key]) end
@@ -78,22 +79,35 @@ function Progression.plan(v)
                         if table.find(currentValues.stopTraits, oldTrait) then return true, "Desired trait reached" end
                         if balance < Traits.REROLL_COST then return true, "Out of trait tokens" end
 
-                        local success, reason = request(Network.RerollChampionTrait, uid, slot)
-                        if not success then return false, reason end
-                        local deadline = os.clock() + 2.5
+                        local result = Network.RerollChampionTrait:InvokeServer(uid, slot)
+                        if type(result) ~= "table" or result.success ~= true then
+                            local reason = type(result) == "table" and result.reason or nil
+                            if type(reason) == "table" then reason = Localize.PlayerText.show(reason) end
+                            return false, type(reason) == "string" and reason or "Server rejected the roll", true
+                        end
+                        local rolled = result.traitId
+                        if type(rolled) ~= "string" or rolled == "" then
+                            return false, "Server did not report the rolled trait", true
+                        end
+                        local latest = currentSettings()
+                        if not latest or not latest.reroll or latest.traitChampion ~= uid or latest.traitSlot ~= slot then
+                            return true, "Reroll stopped"
+                        end
+                        if table.find(latest.stopTraits, rolled) then return true, "Desired trait reached" end
+
+                        local deadline = os.clock() + 6
                         local confirmed = false
                         repeat
                             local updated = (read("Champions") or {})[uid]
                             local tokens = (read("Items") or {})[Traits.REROLL_CURRENCY] or 0
-                            -- A reroll may give the same trait. Wait for the champion update as well as the charge.
-                            if updated and tokens <= balance - Traits.REROLL_COST
-                                and (updated ~= before or (updated.traits or {})[slot] ~= oldTrait) then
+                            -- An identical trait does not require a replacement champion record.
+                            if updated and (updated.traits or {})[slot] == rolled and tokens <= balance - Traits.REROLL_COST then
                                 confirmed = true
                                 break
                             end
                             task.wait(0.05)
                         until os.clock() >= deadline
-                        if not confirmed then return false, "Roll update unconfirmed, check the trait before retrying", true end
+                        if not confirmed then return false, "Roll accepted, but the trait or token balance did not sync", true end
                     end
                 end}
             end
