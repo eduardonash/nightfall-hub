@@ -1,8 +1,8 @@
 local function toggle(id, name, default, info)
 	return { id = id, name = name, default = default == true, kind = "Toggle", info = info }
 end
-local function slider(id, name, min, max, default, info)
-	return { id = id, name = name, default = default, kind = "Slider", min = min, max = max, info = info }
+local function slider(id, name, min, max, default, info, step)
+	return { id = id, name = name, default = default, kind = "Slider", min = min, max = max, info = info, step = step }
 end
 local function select(id, name, catalog, multi, default, info)
 	return { id = id, name = name, catalog = catalog, multi = multi, default = default or (multi and {} or ""), kind = "Dropdown", info = info }
@@ -63,6 +63,7 @@ return {
 			select("traitChampion", "Champions", "champions"), button("refreshTrait", "Refresh Champions"),
 			select("traitSlot", "Trait Slot", "slots", false, "1"), select("stopTraits", "Stop On Traits", "traits", true),
 			toggle("reroll", "Auto Reroll Trait", false, "Keeps rolling until a selected trait appears. Any trait outside Stop On Traits can be replaced."),
+			slider("rerollDelay", "Reroll Delay (seconds)", 0.1, 5, 1, "Minimum time between rolls. The hub waits longer if the game requests it.", 0.1),
 		} },
 		{ "Leveling", 2, {
 			toggle("feed", "Auto Feed Team"), select("fruits", "Fruits", "fruits", true),

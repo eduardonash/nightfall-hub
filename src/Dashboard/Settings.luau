@@ -63,7 +63,8 @@ local function normalize(field, value, catalogs)
 		if type(value) == "boolean" then return value end
 	elseif kind == "Slider" then
 		if type(value) == "number" and value == value then
-			return math.round(math.clamp(value, field.min, field.max))
+			local scale = 1 / (field.step or 1)
+			return math.clamp(math.round(math.clamp(value, field.min, field.max) * scale) / scale, field.min, field.max)
 		end
 	elseif field.id == "keepGold" then
 		local amount = tonumber(value)

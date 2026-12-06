@@ -65,7 +65,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.15", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.16", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -344,7 +344,7 @@ for _, page in ipairs(Pages) do
                     Placeholder = "Paste your Discord webhook URL", Callback = function(value) webhook:setAddress(value) end })
             else
                 local config = { Name = field.name, Flag = "live." .. field.id, Default = settings.values[field.id],
-                    Min = field.min, Max = field.max, Finished = field.kind == "Textbox", Placeholder = field.placeholder,
+                    Min = field.min, Max = field.max, Decimals = field.step, Finished = field.kind == "Textbox", Placeholder = field.placeholder,
                     Tooltip = field.info }
                 if field.id=="bossReady" or field.id=="missionReady" then config.Tooltip="Wait until every equipped champion reaches the displayed enemy level." end
                 if field.id=="pulls" then config.Tooltip="Maximum follows your purchased summon capacity.";config.Decimals=1 end

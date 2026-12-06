@@ -4468,8 +4468,8 @@ bundled.Pages = function()
 local function toggle(id, name, default, info)
 	return { id = id, name = name, default = default == true, kind = "Toggle", info = info }
 end
-local function slider(id, name, min, max, default, info)
-	return { id = id, name = name, default = default, kind = "Slider", min = min, max = max, info = info }
+local function slider(id, name, min, max, default, info, step)
+	return { id = id, name = name, default = default, kind = "Slider", min = min, max = max, info = info, step = step }
 end
 local function select(id, name, catalog, multi, default, info)
 	return { id = id, name = name, catalog = catalog, multi = multi, default = default or (multi and {} or ""), kind = "Dropdown", info = info }
@@ -4530,6 +4530,7 @@ return {
 			select("traitChampion", "Champions", "champions"), button("refreshTrait", "Refresh Champions"),
 			select("traitSlot", "Trait Slot", "slots", false, "1"), select("stopTraits", "Stop On Traits", "traits", true),
 			toggle("reroll", "Auto Reroll Trait", false, "Keeps rolling until a selected trait appears. Any trait outside Stop On Traits can be replaced."),
+			slider("rerollDelay", "Reroll Delay (seconds)", 0.1, 5, 1, "Minimum time between rolls. The hub waits longer if the game requests it.", 0.1),
 		} },
 		{ "Leveling", 2, {
 			toggle("feed", "Auto Feed Team"), select("fruits", "Fruits", "fruits", true),
@@ -4674,7 +4675,8 @@ local function normalize(field, value, catalogs)
 		if type(value) == "boolean" then return value end
 	elseif kind == "Slider" then
 		if type(value) == "number" and value == value then
-			return math.round(math.clamp(value, field.min, field.max))
+			local scale = 1 / (field.step or 1)
+			return math.clamp(math.round(math.clamp(value, field.min, field.max) * scale) / scale, field.min, field.max)
 		end
 	elseif field.id == "keepGold" then
 		local amount = tonumber(value)
@@ -5334,7 +5336,7 @@ function Progression.plan(v)
             if table.find(v.stopTraits,current) then return nil,"Desired trait reached" end
             if (items[Traits.REROLL_CURRENCY] or 0)>=Traits.REROLL_COST then
                 return {flag = "reroll", label = "Rerolling trait", successDelay = 0, run = function(currentSettings, updateStatus)
-                    local interval, nextRollAt, consecutiveLimits = 1, 0, 0
+                    local rateLimitFloor, nextRollAt, consecutiveLimits = 0, 0, 0
                     while true do
                         local delay = nextRollAt - os.clock()
                         if delay > 0 then task.wait(delay) end
@@ -5354,7 +5356,7 @@ function Progression.plan(v)
 
                         updateStatus("Rerolling trait")
                         local result = Network.RerollChampionTrait:InvokeServer(uid, slot)
-                        nextRollAt = os.clock() + interval
+                        nextRollAt = os.clock() + math.max(currentValues.rerollDelay, rateLimitFloor)
                         if type(result) ~= "table" or result.success ~= true then
                             local reason = type(result) == "table" and result.reason or nil
                             local template = type(reason) == "table" and reason.template or reason
@@ -5364,9 +5366,10 @@ function Progression.plan(v)
                                     return false, "Game is still rate limiting rolls. Auto Reroll paused.", true
                                 end
                                 local backoff = 2 ^ consecutiveLimits
-                                interval = math.max(interval, backoff)
-                                nextRollAt = os.clock() + backoff
-                                updateStatus(string.format("Game rate limit. Waiting %ds", backoff))
+                                rateLimitFloor = math.max(rateLimitFloor, backoff)
+                                local wait = math.max(currentValues.rerollDelay, rateLimitFloor)
+                                nextRollAt = os.clock() + wait
+                                updateStatus(string.format("Game rate limit. Waiting %gs", wait))
                                 continue
                             end
                             if type(reason) == "table" then reason = Localize.PlayerText.show(reason) end
@@ -6979,7 +6982,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.15", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.16", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -7258,7 +7261,7 @@ for _, page in ipairs(Pages) do
                     Placeholder = "Paste your Discord webhook URL", Callback = function(value) webhook:setAddress(value) end })
             else
                 local config = { Name = field.name, Flag = "live." .. field.id, Default = settings.values[field.id],
-                    Min = field.min, Max = field.max, Finished = field.kind == "Textbox", Placeholder = field.placeholder,
+                    Min = field.min, Max = field.max, Decimals = field.step, Finished = field.kind == "Textbox", Placeholder = field.placeholder,
                     Tooltip = field.info }
                 if field.id=="bossReady" or field.id=="missionReady" then config.Tooltip="Wait until every equipped champion reaches the displayed enemy level." end
                 if field.id=="pulls" then config.Tooltip="Maximum follows your purchased summon capacity.";config.Decimals=1 end

@@ -64,7 +64,7 @@ function Progression.plan(v)
             if table.find(v.stopTraits,current) then return nil,"Desired trait reached" end
             if (items[Traits.REROLL_CURRENCY] or 0)>=Traits.REROLL_COST then
                 return {flag = "reroll", label = "Rerolling trait", successDelay = 0, run = function(currentSettings, updateStatus)
-                    local interval, nextRollAt, consecutiveLimits = 1, 0, 0
+                    local rateLimitFloor, nextRollAt, consecutiveLimits = 0, 0, 0
                     while true do
                         local delay = nextRollAt - os.clock()
                         if delay > 0 then task.wait(delay) end
@@ -84,7 +84,7 @@ function Progression.plan(v)
 
                         updateStatus("Rerolling trait")
                         local result = Network.RerollChampionTrait:InvokeServer(uid, slot)
-                        nextRollAt = os.clock() + interval
+                        nextRollAt = os.clock() + math.max(currentValues.rerollDelay, rateLimitFloor)
                         if type(result) ~= "table" or result.success ~= true then
                             local reason = type(result) == "table" and result.reason or nil
                             local template = type(reason) == "table" and reason.template or reason
@@ -94,9 +94,10 @@ function Progression.plan(v)
                                     return false, "Game is still rate limiting rolls. Auto Reroll paused.", true
                                 end
                                 local backoff = 2 ^ consecutiveLimits
-                                interval = math.max(interval, backoff)
-                                nextRollAt = os.clock() + backoff
-                                updateStatus(string.format("Game rate limit. Waiting %ds", backoff))
+                                rateLimitFloor = math.max(rateLimitFloor, backoff)
+                                local wait = math.max(currentValues.rerollDelay, rateLimitFloor)
+                                nextRollAt = os.clock() + wait
+                                updateStatus(string.format("Game rate limit. Waiting %gs", wait))
                                 continue
                             end
                             if type(reason) == "table" then reason = Localize.PlayerText.show(reason) end
