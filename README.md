@@ -3,7 +3,7 @@
 Anime Champions X · Overworld, Missions and Raids
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/main/AnimeChampionsX.luau", true))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
 ```
 
 Right Ctrl
