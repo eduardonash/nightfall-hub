@@ -107,7 +107,11 @@ return {
 		{ "Raid Cards", 2, {}, "cards" },
 	} },
 	{ name = "Shops", sections = {
-		{ "Merchant", 1, { select("offers", "Offers", "offers", true), toggle("buy", "Auto Buy") } },
+		{ "Merchant", 1, {
+			select("offers", "Offers", "offers", true),
+			slider("shopQuantity", "Packs per Purchase", 1, 10, 1, "Auto Buy requests this many packs per purchase. The number of items in a pack depends on the offer."),
+			toggle("buy", "Auto Buy"),
+		} },
 	} },
 	{ name = "Webhook", sections = {
 		{ "Discord Connection", 1, {

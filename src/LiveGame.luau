@@ -208,18 +208,18 @@ function Game.new(state,settings)
                 local merchant=Merchants.get(merchantId)
                 local offer=merchant and merchant.offers[tonumber(index)]
                 if offer and Merchants.isOpen(merchant,workspace:GetServerTimeNow()) and Merchants.isOfferUnlocked(offer,Game.read("ClearedBosses")) then
-                    local quantity=Merchants.getPackSize(offer)
+                    local quantity=Merchants.getPackSize(offer)*v.shopQuantity
                     local weekly=(Game.read("MerchantWeeklyBuys") or {})[Merchants.weeklyKey(merchantId,offer.itemId)]
                     local left=Merchants.weeklyLeft(offer,weekly,Quests.dailyWeekOf(workspace:GetServerTimeNow()))
                     local reserve=merchant.currencyId=="gold" and tonumber(v.keepGold) or 0
                     if (not left or left>=quantity) and (items[merchant.currencyId] or 0)-reserve>=Merchants.getTotalPrice(offer,quantity) then
-                        submit("Buy " .. Items.get(offer.itemId).displayName,function()
+                        submit(string.format("Buy %d × %s",quantity,Items.get(offer.itemId).displayName),function()
                             return Network.PurchaseMerchantOffer:InvokeServer(merchantId,tonumber(index),quantity)
                         end); return
                     end
                 end
             end
-            self.message="Selected offers are locked, out of stock, or unaffordable"
+            self.message="Selected offers are unavailable at the requested quantity"
         end
     end
     return self

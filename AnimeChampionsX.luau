@@ -4574,7 +4574,11 @@ return {
 		{ "Raid Cards", 2, {}, "cards" },
 	} },
 	{ name = "Shops", sections = {
-		{ "Merchant", 1, { select("offers", "Offers", "offers", true), toggle("buy", "Auto Buy") } },
+		{ "Merchant", 1, {
+			select("offers", "Offers", "offers", true),
+			slider("shopQuantity", "Packs per Purchase", 1, 10, 1, "Auto Buy requests this many packs per purchase. The number of items in a pack depends on the offer."),
+			toggle("buy", "Auto Buy"),
+		} },
 	} },
 	{ name = "Webhook", sections = {
 		{ "Discord Connection", 1, {
@@ -5241,18 +5245,18 @@ function Game.new(state,settings)
                 local merchant=Merchants.get(merchantId)
                 local offer=merchant and merchant.offers[tonumber(index)]
                 if offer and Merchants.isOpen(merchant,workspace:GetServerTimeNow()) and Merchants.isOfferUnlocked(offer,Game.read("ClearedBosses")) then
-                    local quantity=Merchants.getPackSize(offer)
+                    local quantity=Merchants.getPackSize(offer)*v.shopQuantity
                     local weekly=(Game.read("MerchantWeeklyBuys") or {})[Merchants.weeklyKey(merchantId,offer.itemId)]
                     local left=Merchants.weeklyLeft(offer,weekly,Quests.dailyWeekOf(workspace:GetServerTimeNow()))
                     local reserve=merchant.currencyId=="gold" and tonumber(v.keepGold) or 0
                     if (not left or left>=quantity) and (items[merchant.currencyId] or 0)-reserve>=Merchants.getTotalPrice(offer,quantity) then
-                        submit("Buy " .. Items.get(offer.itemId).displayName,function()
+                        submit(string.format("Buy %d × %s",quantity,Items.get(offer.itemId).displayName),function()
                             return Network.PurchaseMerchantOffer:InvokeServer(merchantId,tonumber(index),quantity)
                         end); return
                     end
                 end
             end
-            self.message="Selected offers are locked, out of stock, or unaffordable"
+            self.message="Selected offers are unavailable at the requested quantity"
         end
     end
     return self
@@ -6920,7 +6924,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.9", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.10", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 local gameActions = LiveGame.new(state, settings)
