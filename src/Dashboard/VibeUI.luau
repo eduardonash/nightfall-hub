@@ -1680,7 +1680,7 @@ function Components.Slider(data)
 	-- typed input: parse the first number from the text on commit (ignores the
 	-- suffix), else revert to the current value
 	maid:GiveTask(valueText.FocusLost:Connect(function()
-		local n = tonumber(valueText.Text:match("%-?%d+%.?%d*"))
+		local n = tonumber(valueText.Text) or tonumber(valueText.Text:match("%-?%d+%.?%d*"))
 		self:Set(n or self.Value)
 	end))
 

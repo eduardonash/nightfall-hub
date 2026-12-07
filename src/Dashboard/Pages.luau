@@ -63,7 +63,7 @@ return {
 			select("traitChampion", "Champions", "champions"), button("refreshTrait", "Refresh Champions"),
 			select("traitSlot", "Trait Slot", "slots", false, "1"), select("stopTraits", "Stop On Traits", "traits", true),
 			toggle("reroll", "Auto Reroll Trait", false, "Keeps rolling until a selected trait appears. Any trait outside Stop On Traits can be replaced."),
-			slider("rerollDelay", "Reroll Delay (seconds)", 0.1, 5, 1, "Minimum time between rolls. The hub waits longer if the game requests it.", 0.1),
+			slider("rerollDelay", "Reroll Delay (seconds)", 0.1, 5, 1, "Minimum time between rolls. The hub waits longer if the game requests it.", 0.05),
 		} },
 		{ "Leveling", 2, {
 			toggle("feed", "Auto Feed Team"), select("fruits", "Fruits", "fruits", true),
@@ -111,6 +111,7 @@ return {
 		{ "Merchant", 1, {
 			select("offers", "Offers", "offers", true),
 			slider("shopQuantity", "Amount", 1, 1, 1, "Uses the game's purchase limit. Auto Buy checks the selected offer's stock and affordability."),
+			slider("shopDelay", "Buy Delay (seconds)", 0.1, 5, 0.25, "Minimum time after a successful purchase before Auto Buy can buy again.", 0.05),
 			toggle("buy", "Auto Buy"),
 		} },
 	} },

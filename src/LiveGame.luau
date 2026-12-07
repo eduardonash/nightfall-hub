@@ -128,17 +128,21 @@ function Game.catalogs(preferences)
 end
 function Game.new(state,settings)
     local self = { busy=false, message="Idle", nextCheck=0, sequence=0 }
-    local function submit(label, callback)
+    local function submit(label, callback, shopDelay)
         self.busy=true
+        self.shopActive=shopDelay~=nil
         self.message=label
         task.spawn(function()
             if state.destroyed then return end
             local ok, success, reason=pcall(callback)
             if state.destroyed then return end
             self.busy=false
-            self.failures=ok and success and 0 or (self.failures or 0)+1
-            self.nextCheck=os.clock()+math.min(30,3*2^self.failures)
-            self.message=ok and success and label .. " · completed" or label .. " · " .. tostring(ok and reason or success)
+            local accepted=ok and success
+            self.failures=accepted and 0 or (self.failures or 0)+1
+            self.shopActive=accepted and shopDelay~=nil
+            local delay=accepted and (shopDelay or 3) or math.min(30,3*2^self.failures)
+            self.nextCheck=os.clock()+delay
+            self.message=accepted and label .. " · completed" or label .. " · " .. tostring(ok and reason or success)
         end)
     end
     function self:travel(id)
@@ -174,6 +178,55 @@ function Game.new(state,settings)
             return type(results)=="table" and next(results)~=nil,"Summon was rejected"
         end
     end
+    local function buy(v,items)
+        for _, selection in ipairs(v.offers) do
+            local merchantId,index=selection:match("^([^:]+):(%d+)$")
+            local merchant=Merchants.get(merchantId)
+            local offer=merchant and merchant.offers[tonumber(index)]
+            local serverNow=workspace:GetServerTimeNow()
+            if offer and Merchants.isOpen(merchant,serverNow) and Merchants.isOfferUnlocked(offer,Game.read("ClearedBosses")) then
+                local quantity=Merchants.getPackSize(offer)*v.shopQuantity
+                local weekly=(Game.read("MerchantWeeklyBuys") or {})[Merchants.weeklyKey(merchantId,offer.itemId)]
+                local left=Merchants.weeklyLeft(offer,weekly,Quests.dailyWeekOf(serverNow))
+                local balance=items[merchant.currencyId] or 0
+                local reserve=merchant.currencyId=="gold" and tonumber(v.keepGold) or 0
+                local available=Merchants.getMaxAffordableQuantity(offer,math.max(0,balance-reserve),left)
+                if quantity<=available and Merchants.isPurchaseQuantityValid(offer,quantity) then
+                    submit(string.format("Buy %d × %s",quantity,Items.get(offer.itemId).displayName),function()
+                        if not settings.values.buy then return false,"Cancelled" end
+                        if Network.PurchaseMerchantOffer:InvokeServer(merchantId,tonumber(index),quantity) ~= true then
+                            return false,"Purchase rejected"
+                        end
+                        if reserve>0 then
+                            local expected=balance-Merchants.getTotalPrice(offer,quantity)
+                            local deadline=os.clock()+2
+                            while not state.destroyed and settings.values.buy do
+                                local currentItems=Game.read("Items")
+                                if currentItems and (currentItems.gold or 0)<=expected then break end
+                                if os.clock()>=deadline then
+                                    state.setOption("buy",false)
+                                    return false,"Purchased, but Gold balance did not sync. Auto Buy paused."
+                                end
+                                task.wait(0.05)
+                            end
+                        end
+                        return true
+                    end,v.shopDelay)
+                    return
+                end
+            end
+        end
+        self.shopActive=false
+        self.message="Selected offers are unavailable at the requested quantity"
+    end
+    function self:tickShop(now)
+        if not self.shopActive or self.busy or now<self.nextCheck then return end
+        local v=settings.values
+        if not v.buy or Fusion.peek(Globals.GamemodeId)~="overworld" then self.shopActive=false; return end
+        -- The regular tick arbitrates other enabled world services.
+        if v.newest or v.unlockBanners or v.repair or v.summon then return end
+        buy(v,Game.read("Items") or {})
+    end
     function self:tick(now,maximumRank)
         if state.destroyed or self.busy or now<self.nextCheck then return end
         self.nextCheck=now+1
@@ -203,27 +256,7 @@ function Game.new(state,settings)
             if callback then submit("Summon",callback); return end
             self.message=reason
         end
-        if v.buy then
-            for _, selection in ipairs(v.offers) do
-                local merchantId,index=selection:match("^([^:]+):(%d+)$")
-                local merchant=Merchants.get(merchantId)
-                local offer=merchant and merchant.offers[tonumber(index)]
-                if offer and Merchants.isOpen(merchant,workspace:GetServerTimeNow()) and Merchants.isOfferUnlocked(offer,Game.read("ClearedBosses")) then
-                    local quantity=Merchants.getPackSize(offer)*v.shopQuantity
-                    local weekly=(Game.read("MerchantWeeklyBuys") or {})[Merchants.weeklyKey(merchantId,offer.itemId)]
-                    local left=Merchants.weeklyLeft(offer,weekly,Quests.dailyWeekOf(workspace:GetServerTimeNow()))
-                    local reserve=merchant.currencyId=="gold" and tonumber(v.keepGold) or 0
-                    local budget=math.max(0,(items[merchant.currencyId] or 0)-reserve)
-                    local available=Merchants.getMaxAffordableQuantity(offer,budget,left)
-                    if quantity<=available and Merchants.isPurchaseQuantityValid(offer,quantity) then
-                        submit(string.format("Buy %d × %s",quantity,Items.get(offer.itemId).displayName),function()
-                            return Network.PurchaseMerchantOffer:InvokeServer(merchantId,tonumber(index),quantity)
-                        end); return
-                    end
-                end
-            end
-            self.message="Selected offers are unavailable at the requested quantity"
-        end
+        if v.buy then buy(v,items) end
     end
     return self
 end

@@ -65,7 +65,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.16", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.17", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -631,13 +631,20 @@ local nextOverlay = 0
 syncing = false
 heartbeat = RunService.Heartbeat:Connect(function()
     local now = os.clock()
-    if not state.destroyed then guard:update(now) end
-    if now < nextTick or state.destroyed then return end
-    nextTick = now + 0.4
-    updateView()
-    updatePerformance()
     if state.destroyed then return end
+    guard:update(now)
+    local mainTick = now >= nextTick
+    if mainTick then
+        nextTick = now + 0.4
+        updateView()
+        updatePerformance()
+        if state.destroyed then return end
+    elseif not gameActions.shopActive or syncing or now < cooldown or controllers.busy
+        or rewards.busy or rewards.moving or fusion.peek(transition.Active) then
+        return
+    end
     local ok, message = xpcall(function()
+        if not mainTick then gameActions:tickShop(now); return end
         tracker:tick(now)
         if overlay:isVisible() and now >= nextOverlay then
             local activity = state.enemiesLeft > 0 and state.overlayActivity
@@ -649,7 +656,9 @@ heartbeat = RunService.Heartbeat:Connect(function()
         if now < cooldown then status:SetText(state.error or "Retry cooldown"); return end
         tick(now)
     end, debug.traceback)
-    if ok then state.attempts = 0 else
+    if ok then
+        if mainTick then state.attempts = 0 end
+    else
         state.attempts += 1
         state.error = tostring(message)
         cooldown = now + math.min(15, 2 ^ state.attempts)
