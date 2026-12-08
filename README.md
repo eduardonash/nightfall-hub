@@ -10,7 +10,7 @@ Right Ctrl
 
 On mobile, tap the floating menu button. The window fits the usable screen and switches to one column when space is tight. Use Settings → UI scale to adjust text and control size.
 
-Farm → Auto Farm: Bigger Groups First prioritizes packs by the number of enemies still alive after quest, priority and shiny preferences. Wait For Team lets living champions catch up after teleporting to a target, with a six-second limit. Raids have their own Wait For Team toggle under Gamemodes → Challenge.
+Farm → Auto Farm: Nearest chooses the closest eligible group after quest, priority and shiny preferences. In Nearest mode, Bigger Groups First only breaks distance ties. In the HP and level modes, Bigger Groups First ranks packs by the number of enemies still alive before comparing HP or level. Wait For Team lets living champions catch up after teleporting to a target, with a six-second limit. Raids have their own Wait For Team toggle under Gamemodes → Challenge.
 
 Farm → Zone Queue: add markers in placement order, then enable Use Zone Queue and Auto Farm. Zones have a 25-stud radius and are kept per world for the current hub session.
 

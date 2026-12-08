@@ -70,6 +70,9 @@ function Targeting.less(a, b, settings, mode)
     local bp = table.find(settings.preferred, b.selectionId or b.character) or math.huge
     if ap ~= bp then return ap < bp end
     if settings.shiny and a.shiny ~= b.shiny then return a.shiny end
+    if mode == "overworld" and (settings.targetingMode or "nearest") == "nearest" and a.distance ~= b.distance then
+        return a.distance < b.distance
+    end
     if settings.biggerGroupsFirst and mode == "overworld" and a.remaining ~= b.remaining then
         return a.remaining > b.remaining
     end

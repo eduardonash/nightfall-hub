@@ -18,11 +18,18 @@ assert(not Targeting.instanceCombat(nil,settings,true))
 local boss={special=true,character="mission_boss",level=80}
 assert(not Targeting.allowed(boss,settings))
 assert(Targeting.allowed(boss,settings,Targeting.instanceCombat("stage",settings,true)))
-local near={id=1,character="near",remaining=1,distance=10}
+local near={id=1,character="near",remaining=1,distance=5}
 local group={id=2,character="group",remaining=4,distance=30,shiny=true}
 settings.preferred={}
 assert(Targeting.less(near,group,settings,"overworld"))
 settings.biggerGroupsFirst=true
+assert(Targeting.less(near,group,settings,"overworld"))
+settings.targetingMode="nearest"
+assert(not Targeting.less(group,near,settings,"overworld"))
+group.distance=near.distance
+assert(Targeting.less(group,near,settings,"overworld"))
+group.distance=30
+settings.targetingMode="highest_hp"
 assert(Targeting.less(group,near,settings,"overworld"))
 assert(Targeting.less(near,group,settings,"raid"))
 near.questTarget=true

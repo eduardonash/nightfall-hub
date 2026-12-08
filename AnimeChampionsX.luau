@@ -4491,7 +4491,7 @@ return {
 			select("preferred", "Priority Enemies", "enemies", true),
 			button("refresh", "Refresh Enemy List"),
 			toggle("shiny", "Shiny Enemies First"),
-			toggle("biggerGroupsFirst", "Bigger Groups First", false, "Prioritize groups with more enemies still alive. Quest, priority and shiny preferences apply first."),
+			toggle("biggerGroupsFirst", "Bigger Groups First", false, "Prefer groups with more enemies still alive. In Nearest mode, group size only breaks distance ties."),
 			toggle("waitForTeam", "Wait For Team", false, "After teleporting to an enemy, wait for your team to catch up before attacking. Raids have a separate toggle."),
 			slider("maxLevel", "Max Enemy Level", 0, 100, 0, "Zero allows all levels."),
 			toggle("questFirst", "Quest Targets First", true),
@@ -6064,6 +6064,9 @@ function Targeting.less(a, b, settings, mode)
     local bp = table.find(settings.preferred, b.selectionId or b.character) or math.huge
     if ap ~= bp then return ap < bp end
     if settings.shiny and a.shiny ~= b.shiny then return a.shiny end
+    if mode == "overworld" and (settings.targetingMode or "nearest") == "nearest" and a.distance ~= b.distance then
+        return a.distance < b.distance
+    end
     if settings.biggerGroupsFirst and mode == "overworld" and a.remaining ~= b.remaining then
         return a.remaining > b.remaining
     end
@@ -6977,7 +6980,7 @@ for _,page in ipairs(Pages) do
                 for index=#section[3],1,-1 do
                     if section[3][index].id=="nearest" then table.remove(section[3],index) end
                 end
-                table.insert(section[3],3,{id="targetingMode",name="Targeting Mode",kind="Dropdown",catalog="targetingModes",default="nearest",info="Choose the next enemy group by remaining total HP, highest member level, or distance. Quest, priority and shiny preferences apply first. Finish the current target before switching."})
+                table.insert(section[3],3,{id="targetingMode",name="Targeting Mode",kind="Dropdown",catalog="targetingModes",default="nearest",info="Choose the next enemy group by remaining HP, level, or distance. Nearest ranks distance ahead of group size. Quest, priority and shiny preferences apply first. Finish the current target before switching."})
                 table.insert(section[3],4,{id="enemyCategory",name="Enemy Category",kind="Dropdown",catalog="enemyCategories",default="regular",info="Regular Only excludes objective objects, boss-class enemies and champion-rank or higher enemies. Applies to overworld farming. Required mission and raid enemies remain eligible."})
                 for _,field in ipairs(section[3]) do
                     if field.id=="targets" then field.info="Optional filter. Leave empty to target every enemy type in the current world." end
@@ -7016,7 +7019,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.17", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.18", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit

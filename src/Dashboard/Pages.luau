@@ -24,7 +24,7 @@ return {
 			select("preferred", "Priority Enemies", "enemies", true),
 			button("refresh", "Refresh Enemy List"),
 			toggle("shiny", "Shiny Enemies First"),
-			toggle("biggerGroupsFirst", "Bigger Groups First", false, "Prioritize groups with more enemies still alive. Quest, priority and shiny preferences apply first."),
+			toggle("biggerGroupsFirst", "Bigger Groups First", false, "Prefer groups with more enemies still alive. In Nearest mode, group size only breaks distance ties."),
 			toggle("waitForTeam", "Wait For Team", false, "After teleporting to an enemy, wait for your team to catch up before attacking. Raids have a separate toggle."),
 			slider("maxLevel", "Max Enemy Level", 0, 100, 0, "Zero allows all levels."),
 			toggle("questFirst", "Quest Targets First", true),
