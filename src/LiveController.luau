@@ -19,13 +19,16 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
     function self:collectDrops() Loot.magnet(settings.values) end
     function self:teamHealth()
         local pack=ownedPack()
-        if not pack then return 0 end
+        if not pack then return nil end
         local health,maximum=0,0
         for _,member in ipairs(Packs.members(pack)) do
-            health+=world:get(member,C.CurrentHealth) or 0
-            maximum+=world:get(member,C.MaxHealth) or 0
+            local hp, max = world:get(member,C.CurrentHealth), world:get(member,C.MaxHealth)
+            if hp and max and max > 0 then
+                health+=hp
+                maximum+=max
+            end
         end
-        return maximum>0 and health/maximum*100 or 0
+        return maximum>0 and health/maximum*100 or nil
     end
     function self:teamNear(position)
         local pack = ownedPack()

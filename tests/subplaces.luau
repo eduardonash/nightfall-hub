@@ -1,4 +1,15 @@
 local Targeting=require("../src/LiveTargeting")
+local map = {a={"one","two"},b={"three"}}
+assert(Targeting.destination({"a"},map,"city")=="one")
+assert(Targeting.destination({"a","b"},map,"three")=="three")
+assert(Targeting.destination({},map,"city")==nil)
+assert(Targeting.destination({"locked"},map,"city")==nil)
+assert(not Targeting.shouldRetreat(true,nil,30,80))
+assert(Targeting.shouldRetreat(false,0,30,80))
+assert(Targeting.shouldRetreat(true,45,30,80))
+assert(not Targeting.shouldRetreat(true,80,30,80))
+assert(Targeting.less({santa=true},{ranged=true},{},"raid"))
+assert(Targeting.less({ranged=true},{},{},"defense"))
 local settings={raids=false,missions=false,boss=false,enemyCategory="regular",targets={"overworld_mob"},maxLevel=0}
 assert(not Targeting.instanceCombat("overworld",settings,true))
 assert(Targeting.instanceCombat("stage",settings,true))

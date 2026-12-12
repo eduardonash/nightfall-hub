@@ -93,10 +93,21 @@ function Runs.new(state,settings,emit)
             if v.leaveJoined and #lobby.memberUserIds>1 then
                 return {activity="Missions",flag="leaveJoined",label="Leave joined lobby",run=function() Lobby.Leave(); return true end}
             end
+            if lobby.gamemodeId == "raid" and not v.raids or lobby.gamemodeId ~= "raid" and not v.missions then return nil end
             if lobby.state=="selecting" and not self.readyFor then
                 local readyStatus=F.peek(Lobby.ReadyStatus)
-                if readyStatus.why_not then self.message=tostring(readyStatus.why_not); return nil end
-                return {activity=lobby.gamemodeId=="raid" and "Raid" or "Missions",flag=lobby.gamemodeId=="raid" and "raids" or "missions",label="Ready for run",run=function() Lobby.ToggleReady(); self.readyFor=true; return true end}
+                if not readyStatus then self.message="Waiting for lobby readiness"; return nil end
+                if readyStatus.why_not and readyStatus.why_not ~= "" then self.message=tostring(readyStatus.why_not); return nil end
+                return {activity=lobby.gamemodeId=="raid" and "Raid" or "Missions",flag=lobby.gamemodeId=="raid" and "raids" or "missions",label="Ready for run",run=function()
+                    local current = F.peek(Lobby.CurrentLobby)
+                    local check = F.peek(Lobby.ReadyStatus)
+                    if current ~= lobby or current.state ~= "selecting" or not check or check.why_not and check.why_not ~= "" then
+                        return false, "Lobby readiness changed"
+                    end
+                    Lobby.ToggleReady()
+                    self.readyFor=true
+                    return true
+                end}
             end
             return nil
         end

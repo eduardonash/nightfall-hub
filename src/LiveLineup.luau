@@ -1,4 +1,18 @@
 local Lineup={}
+function Lineup.validate(team, champions, capacity, rules)
+    if type(team) ~= "table" or #team == 0 then return nil, "No champions in this team" end
+    if not champions or not capacity then return nil, "Waiting for champion data" end
+    if #team > capacity then return nil, "Not enough equip slots" end
+    local result, seen = {}, {}
+    for _, uid in ipairs(team) do
+        if not champions[uid] then return nil, "A saved champion is missing" end
+        if seen[uid] then return nil, "Duplicate champion in saved team" end
+        seen[uid] = true
+        table.insert(result, uid)
+    end
+    if rules.teamBlock(champions, result) then return nil, "Team blocked by game rules" end
+    return result
+end
 function Lineup.forQuest(champions,equipped,candidate,slots,rules)
     local team=table.clone(equipped)
     if #team>=slots then table.remove(team)end

@@ -6,6 +6,11 @@ function rules.teamBlock(all,team)
  for _,uid in ipairs(team)do local c=all[uid];if not c then return 'missing' end;if c.limited and seen[c.id] then return 'duplicate' end;seen[c.id]=true end
  return nil
 end
+assert(Plan.validate({"a","c"},champions,2,rules)[2]=="c")
+assert(not Plan.validate({"a","a"},champions,2,rules))
+assert(not Plan.validate({"a","b"},champions,2,rules))
+assert(not Plan.validate({"missing"},champions,2,rules))
+assert(not Plan.validate({"a","c"},champions,1,rules))
 function rules.legalLineup(all,team)
  local legal={}
  for _,uid in ipairs(team)do table.insert(legal,uid);if rules.teamBlock(all,legal)then table.remove(legal)end end

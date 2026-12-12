@@ -1,5 +1,22 @@
 local Targeting = {}
 
+function Targeting.destination(selected, locations, current)
+    local first
+    for _, id in ipairs(selected) do
+        for _, area in ipairs(locations[id] or {}) do
+            if area == current then return current end
+            first = first or area
+        end
+    end
+    return first
+end
+
+function Targeting.shouldRetreat(active, hp, low, high)
+    if not hp then return false end
+    if active then return hp < math.max(low + 1, high) end
+    return hp <= low
+end
+
 Targeting.modes = {
     { id = "nearest", label = "Nearest" },
     { id = "highest_hp", label = "Highest HP" },
@@ -64,6 +81,10 @@ function Targeting.allowed(enemy, settings, ignoreSelection)
 end
 
 function Targeting.less(a, b, settings, mode)
+    if mode == "raid" or mode == "defense" or mode == "tower" then
+        if (a.santa == true) ~= (b.santa == true) then return a.santa == true end
+        if (a.ranged == true) ~= (b.ranged == true) then return a.ranged == true end
+    end
     if settings.raidBossFirst and mode == "raid" and a.boss ~= b.boss then return a.boss end
     if a.questTarget ~= b.questTarget then return a.questTarget end
     local ap = table.find(settings.preferred, a.selectionId or a.character) or math.huge

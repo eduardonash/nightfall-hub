@@ -5661,10 +5661,21 @@ function Runs.new(state,settings,emit)
             if v.leaveJoined and #lobby.memberUserIds>1 then
                 return {activity="Missions",flag="leaveJoined",label="Leave joined lobby",run=function() Lobby.Leave(); return true end}
             end
+            if lobby.gamemodeId == "raid" and not v.raids or lobby.gamemodeId ~= "raid" and not v.missions then return nil end
             if lobby.state=="selecting" and not self.readyFor then
                 local readyStatus=F.peek(Lobby.ReadyStatus)
-                if readyStatus.why_not then self.message=tostring(readyStatus.why_not); return nil end
-                return {activity=lobby.gamemodeId=="raid" and "Raid" or "Missions",flag=lobby.gamemodeId=="raid" and "raids" or "missions",label="Ready for run",run=function() Lobby.ToggleReady(); self.readyFor=true; return true end}
+                if not readyStatus then self.message="Waiting for lobby readiness"; return nil end
+                if readyStatus.why_not and readyStatus.why_not ~= "" then self.message=tostring(readyStatus.why_not); return nil end
+                return {activity=lobby.gamemodeId=="raid" and "Raid" or "Missions",flag=lobby.gamemodeId=="raid" and "raids" or "missions",label="Ready for run",run=function()
+                    local current = F.peek(Lobby.CurrentLobby)
+                    local check = F.peek(Lobby.ReadyStatus)
+                    if current ~= lobby or current.state ~= "selecting" or not check or check.why_not and check.why_not ~= "" then
+                        return false, "Lobby readiness changed"
+                    end
+                    Lobby.ToggleReady()
+                    self.readyFor=true
+                    return true
+                end}
             end
             return nil
         end
@@ -5844,13 +5855,16 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
     function self:collectDrops() Loot.magnet(settings.values) end
     function self:teamHealth()
         local pack=ownedPack()
-        if not pack then return 0 end
+        if not pack then return nil end
         local health,maximum=0,0
         for _,member in ipairs(Packs.members(pack)) do
-            health+=world:get(member,C.CurrentHealth) or 0
-            maximum+=world:get(member,C.MaxHealth) or 0
+            local hp, max = world:get(member,C.CurrentHealth), world:get(member,C.MaxHealth)
+            if hp and max and max > 0 then
+                health+=hp
+                maximum+=max
+            end
         end
-        return maximum>0 and health/maximum*100 or 0
+        return maximum>0 and health/maximum*100 or nil
     end
     function self:teamNear(position)
         local pack = ownedPack()
@@ -5994,6 +6008,23 @@ end
 bundled.LiveTargeting = function()
 local Targeting = {}
 
+function Targeting.destination(selected, locations, current)
+    local first
+    for _, id in ipairs(selected) do
+        for _, area in ipairs(locations[id] or {}) do
+            if area == current then return current end
+            first = first or area
+        end
+    end
+    return first
+end
+
+function Targeting.shouldRetreat(active, hp, low, high)
+    if not hp then return false end
+    if active then return hp < math.max(low + 1, high) end
+    return hp <= low
+end
+
 Targeting.modes = {
     { id = "nearest", label = "Nearest" },
     { id = "highest_hp", label = "Highest HP" },
@@ -6058,6 +6089,10 @@ function Targeting.allowed(enemy, settings, ignoreSelection)
 end
 
 function Targeting.less(a, b, settings, mode)
+    if mode == "raid" or mode == "defense" or mode == "tower" then
+        if (a.santa == true) ~= (b.santa == true) then return a.santa == true end
+        if (a.ranged == true) ~= (b.ranged == true) then return a.ranged == true end
+    end
     if settings.raidBossFirst and mode == "raid" and a.boss ~= b.boss then return a.boss end
     if a.questTarget ~= b.questTarget then return a.questTarget end
     local ap = table.find(settings.preferred, a.selectionId or a.character) or math.huge
@@ -6322,6 +6357,20 @@ return Model
 end
 bundled.LiveLineup = function()
 local Lineup={}
+function Lineup.validate(team, champions, capacity, rules)
+    if type(team) ~= "table" or #team == 0 then return nil, "No champions in this team" end
+    if not champions or not capacity then return nil, "Waiting for champion data" end
+    if #team > capacity then return nil, "Not enough equip slots" end
+    local result, seen = {}, {}
+    for _, uid in ipairs(team) do
+        if not champions[uid] then return nil, "A saved champion is missing" end
+        if seen[uid] then return nil, "Duplicate champion in saved team" end
+        seen[uid] = true
+        table.insert(result, uid)
+    end
+    if rules.teamBlock(champions, result) then return nil, "Team blocked by game rules" end
+    return result
+end
 function Lineup.forQuest(champions,equipped,candidate,slots,rules)
     local team=table.clone(equipped)
     if #team>=slots then table.remove(team)end
@@ -6983,7 +7032,7 @@ for _,page in ipairs(Pages) do
                 table.insert(section[3],3,{id="targetingMode",name="Targeting Mode",kind="Dropdown",catalog="targetingModes",default="nearest",info="Choose the next enemy group by remaining HP, level, or distance. Nearest ranks distance ahead of group size. Quest, priority and shiny preferences apply first. Finish the current target before switching."})
                 table.insert(section[3],4,{id="enemyCategory",name="Enemy Category",kind="Dropdown",catalog="enemyCategories",default="regular",info="Regular Only excludes objective objects, boss-class enemies and champion-rank or higher enemies. Applies to overworld farming. Required mission and raid enemies remain eligible."})
                 for _,field in ipairs(section[3]) do
-                    if field.id=="targets" then field.info="Optional filter. Leave empty to target every enemy type in the current world." end
+                    if field.id=="targets" then field.info="Select enemies to travel to their unlocked world. Leave empty to farm the current world. Zone Queue and newest-world travel take precedence." end
                 end
             end
         end
@@ -7019,7 +7068,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.18", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.19", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -7027,6 +7076,8 @@ local gameActions = LiveGame.new(state, settings)
 local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
+local enemyWorlds = {}
+local nextFarmTravel = 0
 local target, targetSince, teamWaitUntil
 for _, page in ipairs(Pages) do
     for _, section in ipairs(page.sections) do
@@ -7052,14 +7103,20 @@ local function enemies()
         if member and summary.centroid and inArea and available and teams.areEntitiesHostile(entity, member) then
             local character = world:get(member, components.Character)
             local health,level,remaining=0,0,0
-            local special=false
+            local special, ranged, santa = false, false, false
             for _,activeMember in ipairs(summary.members) do
                 local memberHealth = world:get(activeMember, components.CurrentHealth)
                 health += math.max(0, memberHealth or 0)
                 if memberHealth == nil or memberHealth > 0 then remaining += 1 end
                 level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
                 local memberCharacter=world:get(activeMember,components.Character)
-                if memberCharacter and Targeting.isSpecial(characterDefs.get(memberCharacter),characterDefs.ENEMY_RANK_LADDER.champion.powerRank,world:has(activeMember,components.OverworldBoss)) then special=true end
+                if memberCharacter and (memberHealth == nil or memberHealth > 0) then
+                    local def = characterDefs.get(memberCharacter)
+                    if Targeting.isSpecial(def,characterDefs.ENEMY_RANK_LADDER.champion.powerRank,world:has(activeMember,components.OverworldBoss)) then special=true end
+                    ranged = ranged or def.ranged == true or def.class == "Ranged"
+                    local name = tostring(memberCharacter) .. " " .. tostring(def.displayName or "")
+                    if name:lower():gsub("[%W_]", ""):find("evilsanta",1,true) then santa = true end
+                end
             end
             table.insert(result, {
                 id = id, position = summary.centroid,
@@ -7068,6 +7125,7 @@ local function enemies()
                 label = world:get(member, components.DisplayName) or tostring(character or id),
                 boss=world:has(member,components.BossFight) or world:has(member,components.OverworldBoss),
                 special=special,
+                ranged=ranged, santa=santa,
                 level = level,
                 health = health,
                 remaining = remaining,
@@ -7088,10 +7146,19 @@ local function refresh()
     local seen, list = {}, {}
     local CharacterDefs = require(ReplicatedStorage.Shared.CharacterDefs)
     local Overworld = require(ReplicatedStorage.Config.OverworldMode)
-    local worldEnemies=fusion.peek(globals.GamemodeId)=="overworld" and Overworld.getWorldEnemyIds(LiveGame.world()) or {}
-    for _, id in ipairs(worldEnemies) do
-        seen[id]=true
-        table.insert(list,{id=id,label=CharacterDefs.get(id).displayName})
+    local locations = {}
+    local cleared = LiveGame.read("ClearedBosses")
+    for _, area in ipairs(Overworld.getTravelAreaIds()) do
+        if area == Overworld.CITY_ID or not Overworld.isWorldReleased(area) then continue end
+        local unlocked = cleared and Overworld.isWorldUnlocked(cleared, area)
+        for _, id in ipairs(Overworld.getWorldEnemyIds(area) or {}) do
+            if not seen[id] then
+                seen[id]=true
+                table.insert(list,{id=id,label=CharacterDefs.get(id).displayName})
+                locations[id] = {}
+            end
+            if unlocked then table.insert(locations[id],area) end
+        end
     end
     for _, enemy in ipairs(enemies()) do
         if not seen[enemy.character] then
@@ -7101,8 +7168,14 @@ local function refresh()
     end
     catalogs.enemies = Targeting.groupEnemies(list)
     enemySelections={}
+    enemyWorlds={}
     for _,group in ipairs(catalogs.enemies) do
-        for _,alias in ipairs(group.aliases) do enemySelections[alias]=group.id end
+        local areas = {}
+        for _,alias in ipairs(group.aliases) do
+            enemySelections[alias]=group.id
+            for _, area in ipairs(locations[alias] or {}) do table.insert(areas, area) end
+        end
+        enemyWorlds[group.id] = areas
     end
 end
 refresh()
@@ -7424,6 +7497,39 @@ function state.unload()
     unloadUI(ui)
     if environment.AnimeChampionsDashboard == state then environment.AnimeChampionsDashboard = nil end
 end
+do
+    local slots = farmTab:Section({ Name = "Saved Teams · This Device", Side = 2 })
+    local lineup = bundled.LiveLineup()
+    local rules = require(ReplicatedStorage.Shared.ChampionRules)
+    local function useSlot(slot, save)
+        local file = "NightfallTeam_" .. player.UserId .. "_" .. slot .. ".json"
+        if type(isfile) ~= "function" or type(readfile) ~= "function" or type(writefile) ~= "function" then
+            return notify("Local files are unavailable")
+        end
+        if not save and not isfile(file) then return notify("Team slot " .. slot .. " is empty") end
+        local source
+        if save then source = LiveGame.read("EquippedChampions")
+        else source = HttpService:JSONDecode(readfile(file)) end
+        local team, reason = lineup.validate(source, LiveGame.read("Champions"), LiveGame.read("EquipSlots"), rules)
+        if not team then return notify(reason) end
+        if save then
+            writefile(file, HttpService:JSONEncode(team))
+            notify("Saved " .. #team .. " champions in slot " .. slot)
+        elseif fusion.peek(transition.Active) then
+            notify("Wait for travel to finish")
+        else
+            network.SetEquippedChampions:FireServer(team)
+            notify("Requested team " .. slot)
+        end
+    end
+    for slot = 1, 5 do
+        for _, save in ipairs({true, false}) do
+            slots:Button():Add((save and "Save current team · " or "Equip team · ") .. slot, function()
+                if not pcall(useSlot, slot, save) then notify("Unable to use team slot " .. slot) end
+            end)
+        end
+    end
+end
 local profiles = farmTab:Section({ Name = "Preferences", Side = 2 })
 profiles:Button():Add("Unload", function() task.defer(state.unload) end)
 profiles:Button():Add("Export JSON", function()
@@ -7492,6 +7598,11 @@ local function tick(now)
             if Targeting.allowed(enemy,settings.values) then maximumRank=table.find(settings.values.priority,"Auto Farm") or 99; break end
         end
     end
+    local destination
+    if state.running and worldId and not useZones and not settings.values.newest and maximumRank == math.huge then
+        destination = Targeting.destination(settings.values.targets, enemyWorlds, worldId)
+        if destination and destination ~= worldId then maximumRank = table.find(settings.values.priority,"Auto Farm") or 99 end
+    end
     local controllerRank=maximumRank
     if settings.values.summon then
         local summon=gameActions:summonPlan(settings.values,LiveGame.read("Items") or {})
@@ -7503,6 +7614,16 @@ local function tick(now)
     if not rewards.busy then gameActions:tick(now,maximumRank) end
     for _,label in ipairs(serviceLabels) do label:SetText(gameActions.message) end
     if gameActions.busy then status:SetText(gameActions.message); return end
+    if destination and destination ~= worldId and not rewards.busy and not settings.values.newest then
+        target = nil
+        if now >= nextFarmTravel then
+            nextFarmTravel = now + 12
+            local ok, reason = gameActions:travel(destination)
+            if not ok then status:SetText(reason); return end
+        end
+        status:SetText("Traveling to selected enemies · " .. destination)
+        return
+    end
     if not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
     local values = settings.values
     local character = player.Character
@@ -7513,8 +7634,11 @@ local function tick(now)
     end
     if values.retreat then
         local health = controllers:teamHealth()
-        if health <= values.retreatBelow and not retreating then network.RetreatUnits:FireServer(); retreating = true end
-        if retreating and health < values.returnAt then status:SetText("Waiting for health recovery"); return end
+        local waiting = Targeting.shouldRetreat(retreating, health, values.retreatBelow, values.returnAt)
+        if waiting and not retreating then network.RetreatUnits:FireServer(); target = nil end
+        retreating = waiting
+        if waiting then status:SetText("Waiting for health recovery"); return end
+    else
         retreating = false
     end
     local candidates = {}

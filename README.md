@@ -1,6 +1,14 @@
 # Nightfall Hub
 
+## 1.7.19 · December 12, 2026
+
+Auto Retreat now treats missing health data as unknown. Party readiness is rechecked before toggling. Raid and defense targeting favors Evil Santa and enemies marked as ranged. Live enemy classifications still need confirmation.
+
 Anime Champions X · Overworld, Missions and Raids
+
+Auto Farm can travel to selected enemies in unlocked worlds. If multiple worlds match, it stays in the current one when possible. Leave the enemy list empty to stay local. Zone Queue and newest-world travel take precedence.
+
+Saved Teams on the farm tab has five slots per player on this device. Saving overwrites that slot. Equipping checks champion ownership, capacity and lineup rules before requesting the change. These buttons are manual and require local file support.
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
