@@ -1,5 +1,17 @@
 local Targeting = {}
 
+function Targeting.giftWorld(standing, travel, cleared, current)
+    local available = standing and standing.unclaimed
+    if type(available) ~= "table" then return nil end
+    if available[current] then return current end
+    if not cleared then return nil end
+    for _, area in ipairs(travel.getTravelAreaIds()) do
+        if available[area] and travel.isWorldReleased(area) and travel.isWorldUnlocked(cleared,area) then
+            return area
+        end
+    end
+end
+
 function Targeting.destination(selected, locations, current)
     local first
     for _, id in ipairs(selected) do

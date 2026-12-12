@@ -1,12 +1,18 @@
 # Nightfall Hub
 
+## 1.7.21 · December 12, 2026
+
+Enable **Auto Christmas Gifts** to travel to an unlocked world with an unclaimed gift. This works with Auto Farm off. The hub prefers a gift in your current world, then checks the remaining worlds in travel menu order. While a gift is available, gift travel takes precedence over Zone Queue and newest-world travel. Normal targeting resumes when there are no eligible gifts. The hub stays out of active raids and missions.
+
+The hub reads the game's live gift list and matches each world's gift character. Travel from Champion City to Land of Ninjas and detection of the active gift were verified in-game. Reward collection was not tested.
+
 ## 1.7.20 · December 12, 2026
 
 Save your teams on the Farm tab. Choose slots 1–5 for Raid Team, Chest Team and Summon Team. Zero keeps the current roster. Raid and summon changes persist. A chest claim temporarily uses the chest slot, then attempts to restore the previous roster even after a failed claim. A manual change during a claim takes precedence. The hub waits up to five seconds for team confirmation. Auto Equip Best yields to configured raid and summon teams.
 
 Session Summon Budget counts attempted batch costs across banners and currencies until the hub reloads. Zero means unlimited. Set it before enabling Auto Summon. At 2,000 per batch, a 5,000 limit allows two batches. This was tested with simulated responses only.
 
-Auto Christmas Gifts prioritizes active, targetable christmas_gift packs in the current world and works with Auto Farm off. Zone Queue stays in its zones. MCP confirmed the character model, but no active gift spawned during verification. Lobby decorations, the calendar and the Gift Picker are excluded.
+The initial gift toggle covered only local packs. Version 1.7.21 adds travel and world-specific gift detection. Lobby decorations, the calendar and the Gift Picker are excluded.
 
 ## 1.7.19 · December 12, 2026
 

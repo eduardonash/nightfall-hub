@@ -51,7 +51,7 @@ return {
 			select("world", "Travel To", "worlds"), button("travel", "Travel"),
 			toggle("newest", "Farm Newest World"), toggle("chests", "Auto Open Chests", true),
 			toggle("questItems", "Auto Quest Items", true), toggle("repair", "Auto Repair & Upgrade"),
-			toggle("christmasGifts", "Auto Christmas Gifts", false, "Prioritize active Christmas gift packs in this world. Can run alone. Zone Queue stays inside its selected zones."),
+			toggle("christmasGifts", "Auto Christmas Gifts", false, "Travel to detected gifts in unlocked worlds. Works without Auto Farm. Temporarily takes priority over Zone Queue and newest-world travel."),
 			select("repairs", "Repairs To Buy", "repairs", true),
 		} },
 	} },

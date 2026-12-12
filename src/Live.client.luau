@@ -54,6 +54,7 @@ local player = Players.LocalPlayer
 local world = require(ReplicatedStorage.Shared.ecs.world)
 local components = require(ReplicatedStorage.Shared.Components)
 local packs = require(ReplicatedStorage.Shared.combat.Packs)
+local Overworld = require(ReplicatedStorage.Config.OverworldMode)
 local teams = require(ReplicatedStorage.Shared.utils.TeamUtils)
 local characterDefs=require(ReplicatedStorage.Shared.CharacterDefs)
 local replicator = require(ReplicatedStorage.Client.replicator)
@@ -65,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.20", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.21", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -75,6 +76,18 @@ local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
 local enemyWorlds = {}
 local nextFarmTravel = 0
+local giftState, giftConfig
+local function giftDestination(current)
+    if not current or not settings.values.christmasGifts then return nil end
+    if not giftState then
+        local service = ReplicatedStorage.Client.services:FindFirstChild("ClientChristmasGiftState")
+        local config = ReplicatedStorage.Config:FindFirstChild("ChristmasGifts")
+        if not service or not config then return nil end
+        giftConfig = require(config)
+        giftState = require(service)
+    end
+    return Targeting.giftWorld(fusion.peek(giftState.Standing),Overworld,LiveGame.read("ClearedBosses"),current)
+end
 local target, targetSince, teamWaitUntil
 for _, page in ipairs(Pages) do
     for _, section in ipairs(page.sections) do
@@ -87,6 +100,8 @@ catalogs.afterRun = { { id = "world", label = "Back To World" } }
 local function enemies()
     local result = {}
     local inInstance = fusion.peek(globals.GamemodeId) ~= "overworld"
+    local area = not inInstance and LiveGame.world()
+    local giftId = area and giftConfig and giftConfig.CANES_BY_WORLD[area] and giftConfig.characterFor(area)
     local requireTargetable = inInstance or state.running and settings.values.zoneQueue
     local entity
     for id, value in world:query(components.Player) do
@@ -109,7 +124,7 @@ local function enemies()
                 level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
                 local memberCharacter=world:get(activeMember,components.Character)
                 if memberCharacter and (memberHealth == nil or memberHealth > 0) then
-                    if memberCharacter == "christmas_gift" and world:has(activeMember,components.Targetable)
+                    if (memberCharacter == giftId or memberCharacter == "christmas_gift") and world:has(activeMember,components.Targetable)
                         and not world:has(activeMember,components.Sealed) and not world:has(activeMember,components.OtherWorld) then
                         gift = true
                     end
@@ -147,7 +162,6 @@ local function refresh()
     catalogs.enemyCategories=Targeting.categories
     local seen, list = {}, {}
     local CharacterDefs = require(ReplicatedStorage.Shared.CharacterDefs)
-    local Overworld = require(ReplicatedStorage.Config.OverworldMode)
     local locations = {}
     local cleared = LiveGame.read("ClearedBosses")
     for _, area in ipairs(Overworld.getTravelAreaIds()) do
@@ -599,8 +613,9 @@ local function tick(now)
     state.enemiesLeft = 0
     local mode = fusion.peek(globals.GamemodeId)
     local worldId = mode == "overworld" and LiveGame.world() or nil
+    local giftWorld = giftDestination(worldId)
     zones:show(worldId)
-    local useZones = mode == "overworld" and state.running and settings.values.zoneQueue
+    local useZones = mode == "overworld" and state.running and settings.values.zoneQueue and not giftWorld
     if not useZones then zones:highlight(nil) end
     controllers:collectDrops()
     webhookStatus:SetText(webhook.message)
@@ -634,8 +649,10 @@ local function tick(now)
             end
         end
     end
-    local destination
-    if state.running and worldId and not useZones and not settings.values.newest and maximumRank == math.huge then
+    local destination = giftWorld
+    if giftWorld then
+        maximumRank = table.find(settings.values.priority,"Auto Farm") or 99
+    elseif state.running and worldId and not useZones and not settings.values.newest and maximumRank == math.huge then
         destination = Targeting.destination(settings.values.targets, enemyWorlds, worldId)
         if destination and destination ~= worldId then maximumRank = table.find(settings.values.priority,"Auto Farm") or 99 end
     end
@@ -647,17 +664,17 @@ local function tick(now)
     if not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
     traitStatus:SetText(controllers.traitMessage or "Ready")
     if controllers.busy then status:SetText(controllers.message); return end
-    if not rewards.busy then gameActions:tick(now,maximumRank) end
+    if not rewards.busy then gameActions:tick(now,maximumRank,giftWorld ~= nil) end
     for _,label in ipairs(serviceLabels) do label:SetText(gameActions.message) end
     if gameActions.busy then status:SetText(gameActions.message); return end
-    if destination and destination ~= worldId and not rewards.busy and not settings.values.newest then
+    if destination and destination ~= worldId and not rewards.busy and (giftWorld or not settings.values.newest) then
         target = nil
         if now >= nextFarmTravel then
             nextFarmTravel = now + 12
             local ok, reason = gameActions:travel(destination)
             if not ok then status:SetText(reason); return end
         end
-        status:SetText("Traveling to selected enemies · " .. destination)
+        status:SetText((giftWorld and "Traveling to Christmas gift · " or "Traveling to selected enemies · ") .. Overworld.getAreaName(destination))
         return
     end
     local giftMode = mode=="overworld" and settings.values.christmasGifts

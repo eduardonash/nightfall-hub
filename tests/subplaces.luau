@@ -1,4 +1,20 @@
 local Targeting=require("../src/LiveTargeting")
+do
+    local travel={getTravelAreaIds=function()return {"locked","ninja","pirate"} end,
+        isWorldReleased=function()return true end,isWorldUnlocked=function(_,area)return area~="locked" end}
+    local standing={unclaimed={locked=true,ninja=true,pirate=true}}
+    local function find(area)
+        return Targeting.giftWorld(standing,travel,{},area)
+    end
+    assert(find("champion_city")=="ninja")
+    assert(find("pirate")=="pirate")
+    standing.unclaimed.ninja=nil
+    assert(find("ninja")=="pirate")
+    standing.unclaimed.pirate=nil
+    assert(find("champion_city")==nil)
+    standing=nil
+    assert(find("champion_city")==nil)
+end
 assert(Targeting.gift({gift=true},{christmasGifts=true},"overworld"))
 assert(not Targeting.gift({gift=true},{christmasGifts=true},"raid"))
 assert(not Targeting.gift({gift=true},{christmasGifts=false},"overworld"))

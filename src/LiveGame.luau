@@ -233,14 +233,14 @@ function Game.new(state,settings)
         if v.newest or v.unlockBanners or v.repair or v.summon then return end
         buy(v,Game.read("Items") or {})
     end
-    function self:tick(now,maximumRank)
+    function self:tick(now,maximumRank,giftActive)
         if state.destroyed or self.busy or now<self.nextCheck then return end
         self.nextCheck=now+1
         local v=settings.values
         local items=Game.read("Items") or {}
         if Fusion.peek(Globals.GamemodeId)~="overworld" then self.message="World services wait for the current run to finish"; return end
         if self.failures and self.failures>=3 then self.message="Three requests failed. Toggle the feature to retry."; return end
-        if v.newest then
+        if v.newest and not giftActive then
             local newest=Overworld.latestWorldId(Game.read("ClearedBosses"))
             if newest and newest~=Game.world() then self:travel(newest); return end
         end
