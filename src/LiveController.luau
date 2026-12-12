@@ -87,11 +87,20 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                     task.wait(0.3)
                 end
                 if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
-                return selected.run(function()
-                    if not state.destroyed then return settings.values end
-                end, function(message)
-                    self.traitMessage = message
-                end)
+                local function execute()
+                    if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
+                    return selected.run(function()
+                        if not state.destroyed then return settings.values end
+                    end, function(message)
+                        self.traitMessage = message
+                    end)
+                end
+                if selected.activity == "Chests" then
+                    return state.withSlot(values.chestTeamSlot,true,execute)
+                elseif selected.flag == "raids" and (selected.label == "Select raid" or selected.label == "Ready for run") then
+                    return state.withSlot(values.raidTeamSlot,false,execute)
+                end
+                return execute()
             end)
             if state.destroyed then return end
             self.busy=false

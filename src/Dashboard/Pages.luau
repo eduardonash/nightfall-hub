@@ -51,6 +51,7 @@ return {
 			select("world", "Travel To", "worlds"), button("travel", "Travel"),
 			toggle("newest", "Farm Newest World"), toggle("chests", "Auto Open Chests", true),
 			toggle("questItems", "Auto Quest Items", true), toggle("repair", "Auto Repair & Upgrade"),
+			toggle("christmasGifts", "Auto Christmas Gifts", false, "Prioritize active Christmas gift packs in this world. Can run alone. Zone Queue stays inside its selected zones."),
 			select("repairs", "Repairs To Buy", "repairs", true),
 		} },
 	} },
@@ -79,6 +80,8 @@ return {
 		{ "Auto Summon", 1, {
 			select("banner", "Banner", "banners"), select("booster", "Luck Booster", "boosters"),
 			slider("pulls", "Pulls Per Summon", 1, 10, 10, "Maximum follows your purchased summon capacity."), toggle("summon", "Auto Summon"),
+			slider("summonTeamSlot", "Summon Team Slot", 0, 5, 0, "0 keeps the current team. Slots 1–5 use Saved Teams."),
+			slider("summonBudget", "Session Summon Budget", 0, 100000, 0, "0 is unlimited. Counts attempted banner costs until the hub reloads.", 50),
 		} },
 		{ "Options", 2, { toggle("unlockBanners", "Auto Unlock Banners") } },
 	} },
@@ -102,6 +105,8 @@ return {
 		{ "Challenge", 2, {
 			select("raidChoice", "Raid", "raids"), slider("raidTier", "Raid Tier", 0, 10, 0),
 			toggle("raids", "Auto Raid"), toggle("raidChests", "Collect Raid Chests"),
+			slider("raidTeamSlot", "Raid Team Slot", 0, 5, 0, "Equip before selecting or readying a raid. 0 keeps your team."),
+			slider("chestTeamSlot", "Chest Team Slot", 0, 5, 0, "Temporarily equip for all chest claims, then restore. 0 keeps your team."),
 			toggle("useKeys", "Use Keys On Big Chests", true), toggle("raidBossFirst", "Raid Boss First", true),
 			toggle("raidWaitForTeam", "Wait For Team", false, "After teleporting to an enemy in a raid, wait for your team to catch up before attacking."),
 		} },

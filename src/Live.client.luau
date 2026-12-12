@@ -65,12 +65,12 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.19", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.20", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
-local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","drops"}
+local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","christmasGifts","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
 local enemyWorlds = {}
@@ -101,6 +101,7 @@ local function enemies()
             local character = world:get(member, components.Character)
             local health,level,remaining=0,0,0
             local special, ranged, santa = false, false, false
+            local gift = false
             for _,activeMember in ipairs(summary.members) do
                 local memberHealth = world:get(activeMember, components.CurrentHealth)
                 health += math.max(0, memberHealth or 0)
@@ -108,6 +109,10 @@ local function enemies()
                 level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
                 local memberCharacter=world:get(activeMember,components.Character)
                 if memberCharacter and (memberHealth == nil or memberHealth > 0) then
+                    if memberCharacter == "christmas_gift" and world:has(activeMember,components.Targetable)
+                        and not world:has(activeMember,components.Sealed) and not world:has(activeMember,components.OtherWorld) then
+                        gift = true
+                    end
                     local def = characterDefs.get(memberCharacter)
                     if Targeting.isSpecial(def,characterDefs.ENEMY_RANK_LADDER.champion.powerRank,world:has(activeMember,components.OverworldBoss)) then special=true end
                     ranged = ranged or def.ranged == true or def.class == "Ranged"
@@ -122,7 +127,7 @@ local function enemies()
                 label = world:get(member, components.DisplayName) or tostring(character or id),
                 boss=world:has(member,components.BossFight) or world:has(member,components.OverworldBoss),
                 special=special,
-                ranged=ranged, santa=santa,
+                ranged=ranged, santa=santa, gift=gift,
                 level = level,
                 health = health,
                 remaining = remaining,
@@ -498,7 +503,38 @@ do
     local slots = farmTab:Section({ Name = "Saved Teams · This Device", Side = 2 })
     local lineup = bundled.LiveLineup()
     local rules = require(ReplicatedStorage.Shared.ChampionRules)
+    function state.withSlot(slot, temporary, action)
+        if not slot or slot == 0 then return action() end
+        if state.switchingTeam then return false, "Waiting for team switch" end
+        local file = "NightfallTeam_" .. player.UserId .. "_" .. slot .. ".json"
+        if type(isfile) ~= "function" or type(readfile) ~= "function" or not isfile(file) then
+            return false, "Save team slot " .. slot .. " first"
+        end
+        local loaded, target = pcall(function() return HttpService:JSONDecode(readfile(file)) end)
+        if not loaded or type(target) ~= "table" then return false, "Cannot read saved team " .. slot end
+        local function current() return LiveGame.read("EquippedChampions") end
+        local function equip(ids)
+            local team, reason = lineup.validate(ids, LiveGame.read("Champions"), LiveGame.read("EquipSlots"), rules)
+            if not team then return false, reason end
+            if fusion.peek(transition.Active) then return false, "Travel in progress" end
+            if globals.TeamChangeBlock and fusion.peek(globals.TeamChangeBlock) then return false,"Team changes are locked" end
+            network.SetEquippedChampions:FireServer(team)
+            local deadline = os.clock() + 5
+            repeat
+                task.wait(0.1)
+                if lineup.same(current(), team) then return true end
+            until os.clock() >= deadline
+            return false, "Team switch not confirmed"
+        end
+        state.switchingTeam = true
+        local ok, success, message, review = pcall(lineup.withTeam,target,temporary,current,equip,action)
+        state.switchingTeam = false
+        if not ok then return false, tostring(success) end
+        if review then notify(message) end
+        return success, message, review
+    end
     local function useSlot(slot, save)
+        if state.switchingTeam then return notify("Waiting for team switch") end
         local file = "NightfallTeam_" .. player.UserId .. "_" .. slot .. ".json"
         if type(isfile) ~= "function" or type(readfile) ~= "function" or type(writefile) ~= "function" then
             return notify("Local files are unavailable")
@@ -590,9 +626,12 @@ local function tick(now)
     if useZones then
         if queue then zoneIndex, zoneEnemies = ZoneQueue.select(queue.centers, queue.cursor, enemies()) end
         if zoneIndex then maximumRank = table.find(settings.values.priority, "Auto Farm") or 99 end
-    elseif state.running and mode=="overworld" then
+    elseif (state.running or settings.values.christmasGifts) and mode=="overworld" then
         for _,enemy in ipairs(enemies()) do
-            if Targeting.allowed(enemy,settings.values) then maximumRank=table.find(settings.values.priority,"Auto Farm") or 99; break end
+            if Targeting.gift(enemy,settings.values,mode) or state.running and Targeting.allowed(enemy,settings.values) then
+                maximumRank=table.find(settings.values.priority,"Auto Farm") or 99
+                break
+            end
         end
     end
     local destination
@@ -621,7 +660,8 @@ local function tick(now)
         status:SetText("Traveling to selected enemies · " .. destination)
         return
     end
-    if not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
+    local giftMode = mode=="overworld" and settings.values.christmasGifts
+    if not giftMode and not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
     local values = settings.values
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -655,9 +695,9 @@ local function tick(now)
     end
     for _, enemy in ipairs(useZones and zoneEnemies or enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
-        if useZones or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
+        if useZones or Targeting.gift(enemy,values,mode) or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
-            if useZones or enemy.distance < 1000 then
+            if useZones or Targeting.gift(enemy,values,mode) or enemy.distance < 1000 then
                 table.insert(candidates, enemy)
                 state.enemiesLeft += enemy.remaining
             end
@@ -669,6 +709,10 @@ local function tick(now)
     local enemy
     for _, candidate in ipairs(candidates) do if candidate.id == target then enemy = candidate break end end
     enemy = enemy or candidates[1]
+    if candidates[1] and Targeting.gift(candidates[1],values,mode) and not Targeting.gift(enemy,values,mode) then enemy=candidates[1] end
+    if not enemy and giftMode and not state.running then
+        state.active=nil; target=nil; status:SetText("Waiting for a Christmas gift in this world"); return
+    end
     if not enemy then state.active = nil; target = nil; status:SetText("No eligible enemies within 1000 studs. Check enemy category, selected types and level cap."); return end
     if enemy.id ~= target then target, targetSince, teamWaitUntil = enemy.id, now, nil end
     if now - targetSince > 90 then
@@ -677,6 +721,7 @@ local function tick(now)
     end
     state.active = "Auto Farm"
     local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    if Targeting.gift(enemy,values,mode) then activity="Christmas gift" end
     local waitForTeam = mode == "raid" and values.raidWaitForTeam or mode == "overworld" and values.waitForTeam
     state.overlayActivity = activity .. " · " .. enemy.label
     status:SetText(activity .. " · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")

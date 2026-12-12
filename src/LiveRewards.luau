@@ -113,7 +113,9 @@ function Rewards.new(state, settings)
                 end
             end
         end
-        if settings.values.equip and not Fusion.peek(UIGlobals.TeamChangeBlock) then
+        local v = settings.values
+        local savedTeamActive = v.raids and (v.raidTeamSlot or 0)>0 or v.summon and (v.summonTeamSlot or 0)>0
+        if v.equip and not savedTeamActive and not Fusion.peek(UIGlobals.TeamChangeBlock) then
             local current = read("EquippedChampions")
             local best = ChampionRanking.pickBest(read("Champions"), Fusion.peek(Data.EquipSlots), current)
             if table.concat(current, ",") ~= table.concat(best, ",") then

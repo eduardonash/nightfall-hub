@@ -1,4 +1,8 @@
 local Targeting=require("../src/LiveTargeting")
+assert(Targeting.gift({gift=true},{christmasGifts=true},"overworld"))
+assert(not Targeting.gift({gift=true},{christmasGifts=true},"raid"))
+assert(not Targeting.gift({gift=true},{christmasGifts=false},"overworld"))
+assert(Targeting.less({gift=true},{},{christmasGifts=true},"overworld"))
 local map = {a={"one","two"},b={"three"}}
 assert(Targeting.destination({"a"},map,"city")=="one")
 assert(Targeting.destination({"a","b"},map,"three")=="three")

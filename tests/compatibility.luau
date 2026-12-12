@@ -1,4 +1,19 @@
 local Plan=require('../src/LiveLineup')
+do
+ local team={"original"}
+ local function read()return team end
+ local function equip(ids)team=ids;return true end
+ local function open()assert(team[1]=="chest");return true end
+ assert(Plan.withTeam({"chest"},true,read,equip,open))
+ assert(team[1]=="original")
+ assert(not Plan.withTeam({"chest"},true,read,equip,function()error("expired")end))
+ assert(team[1]=="original")
+ assert(not Plan.withTeam({"chest"},true,read,function()return false end,open))
+ assert(Plan.withTeam({"raid"},false,read,equip,function()return team[1]=="raid" end))
+ assert(team[1]=="raid")
+ assert(Plan.withTeam({"chest"},true,read,equip,function()team={"manual"};return true end))
+ assert(team[1]=="manual")
+end
 local champions={a={id='cosmic',limited=true},b={id='cosmic',limited=true},c={id='normal'},d={id='other'}}
 local rules={}
 function rules.teamBlock(all,team)

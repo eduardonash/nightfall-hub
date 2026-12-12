@@ -168,11 +168,17 @@ function Game.new(state,settings)
         if not BannerRules.isPullCount(banner,v.pulls,Game.extraPulls()) then return nil,"Pull quantity exceeds your current capacity" end
         if Storage.room(Game.read("Champions") or {},Game.read("ChampionStorageCapacity"))<v.pulls then return nil,"Champion storage full" end
         local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true,v.pulls)
+        local budget = v.summonBudget or 0
+        if budget > 0 and (self.summonSpent or 0) + price > budget then
+            return nil,"Next batch exceeds the session summon budget"
+        end
         if (items[banner.pullCurrency] or 0)<price then return nil,"Not enough " .. banner.pullCurrency end
         local booster=v.booster~="" and v.booster~="none" and v.booster or nil
         if booster and (items[booster] or 0)<1 then return nil,"Selected booster is unavailable" end
         return function()
             if state.destroyed or not settings.values.summon then return false,"Cancelled" end
+            -- An uncertain response may still have cost currency.
+            self.summonSpent = (self.summonSpent or 0) + price
             local results=Network.PullFromBanner:InvokeServer(id,v.pulls,booster)
             if type(results)=="table" and next(results) and self.emit then self.emit("summon",results) end
             return type(results)=="table" and next(results)~=nil,"Summon was rejected"
@@ -253,7 +259,16 @@ function Game.new(state,settings)
         end
         if v.summon and (table.find(v.priority,"Auto Summon") or 99)<=(maximumRank or math.huge) then
             local callback,reason=self:summonPlan(v,items)
-            if callback then submit("Summon",callback); return end
+            if callback then
+                submit("Summon",function()
+                    return state.withSlot(v.summonTeamSlot,false,function()
+                        local fresh, why = self:summonPlan(settings.values,Game.read("Items") or {})
+                        if not fresh then return false, why end
+                        return fresh()
+                    end)
+                end)
+                return
+            end
             self.message=reason
         end
         if v.buy then buy(v,items) end

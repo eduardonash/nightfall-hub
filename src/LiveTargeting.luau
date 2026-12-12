@@ -80,7 +80,14 @@ function Targeting.allowed(enemy, settings, ignoreSelection)
     return selected and withinLevel
 end
 
+function Targeting.gift(enemy, settings, mode)
+    return mode == "overworld" and settings.christmasGifts == true and enemy.gift == true
+end
+
 function Targeting.less(a, b, settings, mode)
+    if Targeting.gift(a,settings,mode) ~= Targeting.gift(b,settings,mode) then
+        return Targeting.gift(a,settings,mode)
+    end
     if mode == "raid" or mode == "defense" or mode == "tower" then
         if (a.santa == true) ~= (b.santa == true) then return a.santa == true end
         if (a.ranged == true) ~= (b.ranged == true) then return a.ranged == true end

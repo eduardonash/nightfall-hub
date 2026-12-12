@@ -1,5 +1,13 @@
 # Nightfall Hub
 
+## 1.7.20 · December 12, 2026
+
+Save your teams on the Farm tab. Choose slots 1–5 for Raid Team, Chest Team and Summon Team. Zero keeps the current roster. Raid and summon changes persist. A chest claim temporarily uses the chest slot, then attempts to restore the previous roster even after a failed claim. A manual change during a claim takes precedence. The hub waits up to five seconds for team confirmation. Auto Equip Best yields to configured raid and summon teams.
+
+Session Summon Budget counts attempted batch costs across banners and currencies until the hub reloads. Zero means unlimited. Set it before enabling Auto Summon. At 2,000 per batch, a 5,000 limit allows two batches. This was tested with simulated responses only.
+
+Auto Christmas Gifts prioritizes active, targetable christmas_gift packs in the current world and works with Auto Farm off. Zone Queue stays in its zones. MCP confirmed the character model, but no active gift spawned during verification. Lobby decorations, the calendar and the Gift Picker are excluded.
+
 ## 1.7.19 · December 12, 2026
 
 Auto Retreat now treats missing health data as unknown. Party readiness is rechecked before toggling. Raid and defense targeting favors Evil Santa and enemies marked as ranged. Live enemy classifications still need confirmation.
@@ -8,7 +16,7 @@ Anime Champions X · Overworld, Missions and Raids
 
 Auto Farm can travel to selected enemies in unlocked worlds. If multiple worlds match, it stays in the current one when possible. Leave the enemy list empty to stay local. Zone Queue and newest-world travel take precedence.
 
-Saved Teams on the farm tab has five slots per player on this device. Saving overwrites that slot. Equipping checks champion ownership, capacity and lineup rules before requesting the change. These buttons are manual and require local file support.
+Saved Teams on the farm tab has five slots per player on this device. Saving overwrites that slot. Equipping checks champion ownership, capacity and lineup rules before requesting the change. The buttons require local file support. The team slot settings above can automatically equip these teams.
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
