@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.21", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.22", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -495,6 +495,7 @@ end
 local unloadUI = ui.Unload
 function state.unload()
     if state.destroyed then return end
+    if state.teleportConnection then state.teleportConnection:Disconnect() end
     stop()
     state.destroyed = true
     if heartbeat then heartbeat:Disconnect() end
@@ -837,6 +838,7 @@ state.stop = stop
 local getConfig, loadConfig = ui.GetConfig, ui.LoadConfig
 function ui:GetConfig()
     local profile = HttpService:JSONDecode(getConfig(self))
+    profile.__HubAutoExecute = nil
     profile["live.webhookAddress"] = nil
     profile.__ActivityPriority = settings.values.priority
     profile.__RaidCards = settings.values.cards
@@ -847,6 +849,7 @@ end
 function ui:LoadConfig(raw)
     local decodedOk, profile = pcall(HttpService.JSONDecode, HttpService, raw)
     if not decodedOk or type(profile) ~= "table" then return false, "Enter a JSON object" end
+    profile.__HubAutoExecute = nil
     stop()
     profile["live.farm"] = false
     for _,id in ipairs(transactionFlags) do profile["live." .. id]=false end
@@ -881,6 +884,34 @@ function ui:LoadConfig(raw)
 end
 function ui:Unload() state.unload() end
 local settingsTab = ui:CreateSettingsPage(window)
+do
+    local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+    local startup = bundled.AutoExecute().new(game.GameId, queue, bundled.loader)
+    local section = settingsTab:Section({ Name = "Startup", Side = 2 })
+    local toggle
+    toggle = section:Toggle({
+        Name = "Auto Execute", Flag = "__HubAutoExecute", Default = startup.enabled,
+        Tooltip = "Reopen Nightfall Hub after teleports within Anime Champions X. Defaults on each launch.",
+        Callback = function(value)
+            if value and not startup.available then
+                if toggle then toggle:Set(false) end
+                notify("Auto Execute requires teleport queue support.")
+                return
+            end
+            startup.enabled = value
+        end,
+    })
+    if startup.available then
+        state.teleportConnection = player.OnTeleport:Connect(function(phase)
+            if state.destroyed then return end
+            if phase == Enum.TeleportState.Failed then startup.queued = false end
+            if phase == Enum.TeleportState.Started or phase == Enum.TeleportState.InProgress then
+                local message = startup:depart()
+                if message then notify(message) end
+            end
+        end)
+    end
+end
 if input.TouchEnabled then
     local field = settings.fields.mobileSafe
     local compatibility = settingsTab:Section({ Name = "Mobile Compatibility", Side = 2 })

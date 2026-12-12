@@ -1,5 +1,11 @@
 # Nightfall Hub
 
+## 1.7.22 · December 12, 2026
+
+**Settings → Startup → Auto Execute** defaults on each time the Hub opens with teleport queue support. It runs the existing GitHub loader after a teleport within Anime Champions X, including raid transitions. It skips other games and active Runner sessions. Turning it off or unloading the Hub before departure stops the next automatic launch.
+
+Fresh Roblox launches still require the initial loader. Auto Execute does not install anything in the executor startup folder. Saved profiles cannot override this switch. Farming and spending remain off on startup.
+
 ## 1.7.21 · December 12, 2026
 
 Enable **Auto Christmas Gifts** to travel to an unlocked world with an unclaimed gift. This works with Auto Farm off. The hub prefers a gift in your current world, then checks the remaining worlds in travel menu order. While a gift is available, gift travel takes precedence over Zone Queue and newest-world travel. Normal targeting resumes when there are no eligible gifts. The hub stays out of active raids and missions.
