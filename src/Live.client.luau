@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.22", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.23", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -752,7 +752,7 @@ local function tick(now)
         if waitForTeam then teamWaitUntil = teamWaitUntil or now + 6 end
     end
     local engaged = focus.resolve()
-    if enemy.distance <= range and not (engaged and engaged.packSet[enemy.id]) and now - lastOrder >= 2 then
+    if enemy.distance <= range and not (engaged and engaged.packSet[enemy.id]) and now - lastOrder >= 1 then
         if waitForTeam and teamWaitUntil and now < teamWaitUntil and not controllers:teamNear(root.Position) then
             state.overlayActivity = activity .. " · Waiting for team"
             status:SetText(state.overlayActivity)

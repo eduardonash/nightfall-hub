@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.23 · December 13, 2026
+
+Attack orders now have a one-second minimum interval, down from two seconds. Teleport distances, target selection and checks for an already engaged group are unchanged.
+
 ## 1.7.22 · December 12, 2026
 
 **Settings → Startup → Auto Execute** defaults on each time the Hub opens with teleport queue support. It runs the existing GitHub loader after a teleport within Anime Champions X, including raid transitions. It skips other games and active Runner sessions. Turning it off or unloading the Hub before departure stops the next automatic launch.
