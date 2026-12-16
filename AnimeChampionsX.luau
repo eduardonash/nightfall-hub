@@ -4535,7 +4535,7 @@ return {
 			toggle("questFirst", "Quest Targets First", true),
 		} },
 		{ "Performance", 1, {
-			toggle("boostFPS", "Boost FPS", false, "Gradually reduce cosmetic effects and shadows to lower graphics load."),
+			toggle("boostFPS", "Boost FPS", false, "Reduce textures, shadows, effects and water detail in small batches. Desktop also lowers material and rendering quality. Turn off to restore."),
 			toggle("limitFPS", "Enable FPS Limit", false, "Apply the chosen cap. Turning this off keeps your chosen number."),
 			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
 			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering. Mobile Safe Mode keeps rendering on."),
@@ -6635,7 +6635,7 @@ function Performance.new(config,services,api,saved)
     local safe=api.safeMode==true
     local canSetFPS = (not safe or api.allowFPS == true) and config.FPSCap > 0
     local clock=api.clock or os.clock
-    local batchSize=safe and 16 or 48
+    local batchSize=safe and 48 or 160
     local capacity=safe and 256 or 512
     local pending,pendingSet={},{}
     local head,tail,count=1,1,0
@@ -6643,10 +6643,14 @@ function Performance.new(config,services,api,saved)
     local rootIndex,stack=1,{}
     local effects={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true}
     local function relevant(object)
-        return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light") or not safe and object:IsA("BasePart")
+        return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light")
+            or (not safe and object:IsA("BasePart")) or object:IsA("Decal") or object:IsA("Texture")
+            or object:IsA("Explosion") or object:IsA("Atmosphere")
     end
+    local overflow=false
     local function enqueue(object)
-        if self.stopped or count>=capacity or pendingSet[object] or not relevant(object) then return end
+        if self.stopped or pendingSet[object] or not relevant(object) then return end
+        if count>=capacity then overflow=true;return end
         pending[tail]=object
         pendingSet[object]=true
         tail=tail%capacity+1
@@ -6687,7 +6691,7 @@ function Performance.new(config,services,api,saved)
     end
     local function change(object,property,value)
         local ok,original=pcall(function()return object[property]end)
-        if not ok or original==value then return end
+        if not ok or original==nil or value==nil or original==value then return end
         local properties=self.changes[object]
         if properties and properties[property] then return end
         if pcall(function()object[property]=value end) then
@@ -6697,26 +6701,59 @@ function Performance.new(config,services,api,saved)
     end
     function self:apply(object)
         if self.stopped or not config.BoostFPS or not object.Parent then return end
-        if not safe and object:IsA("BasePart") then change(object,"CastShadow",false) end
-        if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
-        if object:IsA("ParticleEmitter") then
-            change(object,"Enabled",false)
-            if not safe then
-                change(object,"Transparency",api.hiddenParticles)
-                pcall(function()object:Clear()end)
+        if not relevant(object) then return end
+        if services.players then
+            local parent=object.Parent
+            while parent and parent~=services.world and parent~=services.lighting do
+                if parent:IsA("Model") and services.players:GetPlayerFromCharacter(parent) then return end
+                if parent:HasTag("Chest") then return end
+                parent=parent.Parent
             end
-        elseif object:IsA("Trail") or object:IsA("Beam") or object:IsA("Smoke") or object:IsA("Fire") or object:IsA("Sparkles") or object:IsA("PostEffect") then
+            if object:HasTag("Chest") then return end
+        end
+        if object:IsA("BasePart") then
+            change(object,"CastShadow",false)
+            change(object,"Reflectance",0)
+            if not object:IsA("Terrain") then change(object,"Material",api.smooth) end
+            if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
+        elseif object:IsA("Decal") or object:IsA("Texture") then
+            change(object,"Transparency",1)
+        elseif object:IsA("Explosion") then
+            change(object,"Visible",false)
+        elseif object:IsA("Atmosphere") then
+            change(object,"Density",0)
+            change(object,"Haze",0)
+            change(object,"Glare",0)
+        elseif effects[object.ClassName] or object:IsA("PostEffect") then
             change(object,"Enabled",false)
         elseif object:IsA("Light") then change(object,"Shadows",false) end
     end
     if config.BoostFPS then
         change(services.lighting,"GlobalShadows",false)
+        change(services.lighting,"FogEnd",9e9)
+        if services.terrain then
+            for _,field in ipairs({"WaterWaveSize","WaterWaveSpeed","WaterReflectance","WaterTransparency"}) do
+                change(services.terrain,field,0)
+            end
+        end
+        if api.quality and not safe then
+            local ok,rendering,low=pcall(api.quality)
+            if ok and rendering then
+                self.rendering=rendering
+                change(rendering,"QualityLevel",low)
+            end
+        end
         for _,root in ipairs({services.world,services.lighting})do
             table.insert(self.connections,root.DescendantAdded:Connect(enqueue))
         end
     end
     function self:step()
-        if self.stopped then return 0 end
+        if self.stopped or not config.BoostFPS then return 0 end
+        if count==0 and not stack[1] and not roots[rootIndex] then
+            if not overflow then return 0 end
+            roots={services.world,services.lighting}
+            rootIndex,overflow=1,false
+        end
         local processed=0
         local deadline=clock()+(safe and 0.001 or 0.002)
         local preferPending=true
@@ -6766,19 +6803,18 @@ function Performance.new(config,services,api,saved)
         for object,properties in pairs(self.changes)do
             for property,values in pairs(properties)do
                 pcall(function()
-                    if property=="Transparency" or object[property]==values.applied then object[property]=values.original end
+                    if object[property]==values.applied then object[property]=values.original end
                 end)
             end
             restored+=1
             if restored%32==0 and api.pause then api.pause() end
         end
         table.clear(self.changes)
+        self.rendering=nil
         if self.appliedFPS and type(api.setFPS)=="function" then
             local ok,current=false,nil
             if type(api.getFPS)=="function" then ok,current=pcall(api.getFPS)end
-            if not ok or type(current) ~= "number" or current == self.appliedFPS then
-                pcall(api.setFPS, self.originalFPS or 0)
-            end
+            if not ok or type(current)~="number" or current==self.appliedFPS then pcall(api.setFPS,self.originalFPS or 0)end
         end
     end
     return self
@@ -7192,8 +7228,9 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.24", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.25", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
+local engineSettings = settings
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
@@ -7599,10 +7636,12 @@ updateView = function(force)
         or (optimizer and "Boost FPS active") or "Off")
 end
 
-local function updatePerformance()
+local function updatePerformance(mainTick)
+    if not mainTick and not optimizer then return end
     if performanceBusy then return end
     performanceBusy = true
     local ok, message = pcall(function()
+        if not mainTick then optimizer:step(); return end
         local values = settings.values
         local mobileSafe = values.mobileSafe and input.TouchEnabled
         local limit = values.limitFPS and values.fpsCap or 0
@@ -7612,12 +7651,14 @@ local function updatePerformance()
             if optimizer then optimizer:destroy(); optimizer = nil end
             if state.destroyed then return end
             if values.boostFPS or limit > 0 then
-                optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting }, {
+                optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting,
+                    players = Players, terrain = workspace:FindFirstChildOfClass("Terrain") }, {
                     safeMode = mobileSafe, allowFPS = values.limitFPS,
                     setFPS = setfpscap or environment.setfpscap or environment.set_fps_cap,
                     getFPS = getfpscap or environment.getfpscap or environment.get_fps_cap,
                     meshPerformance = Enum.RenderFidelity.Performance,
-                    hiddenParticles = NumberSequence.new(1), pause = task.wait,
+                    smooth = Enum.Material.SmoothPlastic, pause = task.wait,
+                    quality = function() return engineSettings().Rendering, Enum.QualityLevel.Level01 end,
                 })
             end
         end
@@ -7911,10 +7952,11 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if mainTick then
         nextTick = now + 0.4
         updateView()
-        updatePerformance()
-        if state.destroyed then return end
-    elseif not gameActions.shopActive or syncing or now < cooldown or controllers.busy
-        or rewards.busy or rewards.moving or fusion.peek(transition.Active) then
+    end
+    updatePerformance(mainTick)
+    if state.destroyed then return end
+    if not mainTick and (not gameActions.shopActive or syncing or now < cooldown or controllers.busy
+        or rewards.busy or rewards.moving or fusion.peek(transition.Active)) then
         return
     end
     local ok, message = xpcall(function()

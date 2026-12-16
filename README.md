@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.25 · December 15, 2026
+
+Farm → Performance → Boost FPS now processes visual changes in small batches each frame. It reduces shadows, textures, water, fog and effects while protecting player characters and tagged chests. Desktop mode also simplifies materials and mesh detail and requests low graphics quality where supported. Mobile Safe Mode skips part and quality edits. The optional FPS limit remains independent. Turning Boost FPS off or unloading restores properties that still have the values applied by the Hub.
+
 ## 1.7.24 · December 15, 2026
 
 Bigger Groups First now picks the largest eligible overworld group in every targeting mode. The Hub reuses the enemy scan and selects the next target in one pass. Teleporting and the one-second attack interval are unchanged.

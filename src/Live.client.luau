@@ -66,8 +66,9 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.24", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.25", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
+local engineSettings = settings
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
@@ -473,10 +474,12 @@ updateView = function(force)
         or (optimizer and "Boost FPS active") or "Off")
 end
 
-local function updatePerformance()
+local function updatePerformance(mainTick)
+    if not mainTick and not optimizer then return end
     if performanceBusy then return end
     performanceBusy = true
     local ok, message = pcall(function()
+        if not mainTick then optimizer:step(); return end
         local values = settings.values
         local mobileSafe = values.mobileSafe and input.TouchEnabled
         local limit = values.limitFPS and values.fpsCap or 0
@@ -486,12 +489,14 @@ local function updatePerformance()
             if optimizer then optimizer:destroy(); optimizer = nil end
             if state.destroyed then return end
             if values.boostFPS or limit > 0 then
-                optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting }, {
+                optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting,
+                    players = Players, terrain = workspace:FindFirstChildOfClass("Terrain") }, {
                     safeMode = mobileSafe, allowFPS = values.limitFPS,
                     setFPS = setfpscap or environment.setfpscap or environment.set_fps_cap,
                     getFPS = getfpscap or environment.getfpscap or environment.get_fps_cap,
                     meshPerformance = Enum.RenderFidelity.Performance,
-                    hiddenParticles = NumberSequence.new(1), pause = task.wait,
+                    smooth = Enum.Material.SmoothPlastic, pause = task.wait,
+                    quality = function() return engineSettings().Rendering, Enum.QualityLevel.Level01 end,
                 })
             end
         end
@@ -785,10 +790,11 @@ heartbeat = RunService.Heartbeat:Connect(function()
     if mainTick then
         nextTick = now + 0.4
         updateView()
-        updatePerformance()
-        if state.destroyed then return end
-    elseif not gameActions.shopActive or syncing or now < cooldown or controllers.busy
-        or rewards.busy or rewards.moving or fusion.peek(transition.Active) then
+    end
+    updatePerformance(mainTick)
+    if state.destroyed then return end
+    if not mainTick and (not gameActions.shopActive or syncing or now < cooldown or controllers.busy
+        or rewards.busy or rewards.moving or fusion.peek(transition.Active)) then
         return
     end
     local ok, message = xpcall(function()
