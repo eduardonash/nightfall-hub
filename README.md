@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.24 · December 15, 2026
+
+Bigger Groups First now picks the largest eligible overworld group in every targeting mode. The Hub reuses the enemy scan and selects the next target in one pass. Teleporting and the one-second attack interval are unchanged.
+
 ## 1.7.23 · December 13, 2026
 
 Attack orders now have a one-second minimum interval, down from two seconds. Teleport distances, target selection and checks for an already engaged group are unchanged.
@@ -42,7 +46,7 @@ Right Ctrl
 
 On mobile, tap the floating menu button. The window fits the usable screen and switches to one column when space is tight. Use Settings → UI scale to adjust text and control size.
 
-Farm → Auto Farm: Nearest chooses the closest eligible group after quest, priority and shiny preferences. In Nearest mode, Bigger Groups First only breaks distance ties. In the HP and level modes, Bigger Groups First ranks packs by the number of enemies still alive before comparing HP or level. Wait For Team lets living champions catch up after teleporting to a target, with a six-second limit. Raids have their own Wait For Team toggle under Gamemodes → Challenge.
+In Farm → Auto Farm, enable Bigger Groups First to rank eligible groups by living, targetable enemies. The Hub finishes the current group, then checks the latest counts so large respawns can take priority. Quest, priority and shiny preferences break size ties before your chosen targeting mode. Nearest picks the closest remaining tie. Enabled Christmas gifts still take priority. With the toggle off, normal targeting applies. Wait For Team lets living champions catch up after teleporting to a target, with a six-second limit. Raids have their own Wait For Team toggle under Gamemodes → Challenge.
 
 Farm → Zone Queue: add markers in placement order, then enable Use Zone Queue and Auto Farm. Zones have a 25-stud radius and are kept per world for the current hub session.
 

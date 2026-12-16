@@ -54,9 +54,9 @@ local group={id=2,character="group",remaining=4,distance=30,shiny=true}
 settings.preferred={}
 assert(Targeting.less(near,group,settings,"overworld"))
 settings.biggerGroupsFirst=true
-assert(Targeting.less(near,group,settings,"overworld"))
+assert(Targeting.less(group,near,settings,"overworld"))
 settings.targetingMode="nearest"
-assert(not Targeting.less(group,near,settings,"overworld"))
+assert(Targeting.less(group,near,settings,"overworld"))
 group.distance=near.distance
 assert(Targeting.less(group,near,settings,"overworld"))
 group.distance=30
@@ -64,6 +64,8 @@ settings.targetingMode="highest_hp"
 assert(Targeting.less(group,near,settings,"overworld"))
 assert(Targeting.less(near,group,settings,"raid"))
 near.questTarget=true
+assert(Targeting.less(group,near,settings,"overworld"))
+near.remaining=group.remaining
 assert(Targeting.less(near,group,settings,"overworld"))
 near.questTarget=nil
 settings.preferred={"near"}
@@ -71,6 +73,34 @@ assert(Targeting.less(near,group,settings,"overworld"))
 settings.preferred={}
 settings.shiny=true
 group.remaining=1
-near.remaining=5
+near.remaining=1
 assert(Targeting.less(group,near,settings,"overworld"))
 print("Subplace combat routing and required mission/raid enemy targeting checks passed")
+
+settings.shiny=false
+settings.targetingMode="nearest"
+local packs={}
+for i,n in ipairs({1,0,3,5,2,4,5}) do
+    table.insert(packs,{id=i,character="mob",remaining=n,distance=i*10})
+end
+local function pick(target)
+    local best
+    for _,candidate in ipairs(packs) do best=Targeting.pick(best,candidate,target,settings,"overworld") end
+    return best
+end
+assert(pick(nil).id==4)
+packs[4].remaining=1
+assert(pick(4).id==4)
+packs[4].remaining=0
+assert(pick(4).id==7)
+settings.christmasGifts=true
+packs[1].gift=true
+assert(pick(7).id==1)
+settings.christmasGifts=false
+for _,n in ipairs({5,4,3,2,1}) do
+    local found=pick(nil)
+    assert(found.remaining==n)
+    found.remaining=0
+end
+assert(pick(nil)==nil)
+print("Largest-first order, target retention, gift override and depleted groups passed")

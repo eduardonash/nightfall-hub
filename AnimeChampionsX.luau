@@ -4529,7 +4529,7 @@ return {
 			select("preferred", "Priority Enemies", "enemies", true),
 			button("refresh", "Refresh Enemy List"),
 			toggle("shiny", "Shiny Enemies First"),
-			toggle("biggerGroupsFirst", "Bigger Groups First", false, "Prefer groups with more enemies still alive. In Nearest mode, group size only breaks distance ties."),
+			toggle("biggerGroupsFirst", "Bigger Groups First", false, "Clear the largest eligible group first, then check again. Equal-sized groups use your other targeting preferences."),
 			toggle("waitForTeam", "Wait For Team", false, "After teleporting to an enemy, wait for your team to catch up before attacking. Raids have a separate toggle."),
 			slider("maxLevel", "Max Enemy Level", 0, 100, 0, "Zero allows all levels."),
 			toggle("questFirst", "Quest Targets First", true),
@@ -6177,6 +6177,9 @@ function Targeting.less(a, b, settings, mode)
     if Targeting.gift(a,settings,mode) ~= Targeting.gift(b,settings,mode) then
         return Targeting.gift(a,settings,mode)
     end
+    if mode=="overworld" and settings.biggerGroupsFirst and a.remaining~=b.remaining then
+        return a.remaining>b.remaining
+    end
     if mode == "raid" or mode == "defense" or mode == "tower" then
         if (a.santa == true) ~= (b.santa == true) then return a.santa == true end
         if (a.ranged == true) ~= (b.ranged == true) then return a.ranged == true end
@@ -6187,12 +6190,6 @@ function Targeting.less(a, b, settings, mode)
     local bp = table.find(settings.preferred, b.selectionId or b.character) or math.huge
     if ap ~= bp then return ap < bp end
     if settings.shiny and a.shiny ~= b.shiny then return a.shiny end
-    if mode == "overworld" and (settings.targetingMode or "nearest") == "nearest" and a.distance ~= b.distance then
-        return a.distance < b.distance
-    end
-    if settings.biggerGroupsFirst and mode == "overworld" and a.remaining ~= b.remaining then
-        return a.remaining > b.remaining
-    end
     local metric = metrics[settings.targetingMode]
     if metric then
         local av, bv = a[metric.field], b[metric.field]
@@ -6203,6 +6200,18 @@ function Targeting.less(a, b, settings, mode)
     end
     if a.distance ~= b.distance then return a.distance < b.distance end
     return a.id < b.id
+end
+
+-- Finish the current group even as its live count drops. Gifts still preempt it.
+function Targeting.pick(best, candidate, target, settings, mode)
+    if candidate.remaining<=0 then return best end
+    if not best then return candidate end
+    if Targeting.gift(best,settings,mode)==Targeting.gift(candidate,settings,mode) then
+        if best.id==target then return best end
+        if candidate.id==target then return candidate end
+    end
+    if Targeting.less(candidate,best,settings,mode) then return candidate end
+    return best
 end
 
 return Targeting
@@ -7143,7 +7152,7 @@ for _,page in ipairs(Pages) do
                 for index=#section[3],1,-1 do
                     if section[3][index].id=="nearest" then table.remove(section[3],index) end
                 end
-                table.insert(section[3],3,{id="targetingMode",name="Targeting Mode",kind="Dropdown",catalog="targetingModes",default="nearest",info="Choose the next enemy group by remaining HP, level, or distance. Nearest ranks distance ahead of group size. Quest, priority and shiny preferences apply first. Finish the current target before switching."})
+                table.insert(section[3],3,{id="targetingMode",name="Targeting Mode",kind="Dropdown",catalog="targetingModes",default="nearest",info="Choose the next enemy group by remaining HP, level, or distance. Bigger Groups First ranks by living group size before other preferences in the overworld. Finish the current target before switching."})
                 table.insert(section[3],4,{id="enemyCategory",name="Enemy Category",kind="Dropdown",catalog="enemyCategories",default="regular",info="Regular Only excludes objective objects, boss-class enemies and champion-rank or higher enemies. Applies to overworld farming. Required mission and raid enemies remain eligible."})
                 for _,field in ipairs(section[3]) do
                     if field.id=="targets" then field.info="Select enemies to travel to their unlocked world. Leave empty to farm the current world. Zone Queue and newest-world travel take precedence." end
@@ -7183,7 +7192,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.23", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.24", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
@@ -7219,6 +7228,7 @@ local function enemies()
     local inInstance = fusion.peek(globals.GamemodeId) ~= "overworld"
     local area = not inInstance and LiveGame.world()
     local giftId = area and giftConfig and giftConfig.CANES_BY_WORLD[area] and giftConfig.characterFor(area)
+    local sizeFirst = not inInstance and state.running and settings.values.biggerGroupsFirst
     local requireTargetable = inInstance or state.running and settings.values.zoneQueue
     local entity
     for id, value in world:query(components.Player) do
@@ -7227,7 +7237,18 @@ local function enemies()
     if not entity then return result end
     for id, summary in pairs(packs.activeSummaries()) do
         local member = summary.members[1]
-        local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==LiveGame.world()
+        local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==area
+        if sizeFirst and inArea then
+            member=nil
+            for _,unit in ipairs(summary.members) do
+                local hp=world:get(unit,components.CurrentHealth)
+                if (hp==nil or hp>0) and world:has(unit,components.Targetable) and not world:has(unit,components.Sealed)
+                    and not world:has(unit,components.OtherWorld) and teams.areEntitiesHostile(entity,unit) then
+                    member=unit
+                    break
+                end
+            end
+        end
         local available=not requireTargetable or member and world:has(member,components.Targetable) and not world:has(member,components.Sealed) and not world:has(member,components.OtherWorld)
         if member and summary.centroid and inArea and available and teams.areEntitiesHostile(entity, member) then
             local character = world:get(member, components.Character)
@@ -7236,6 +7257,9 @@ local function enemies()
             local gift = false
             for _,activeMember in ipairs(summary.members) do
                 local memberHealth = world:get(activeMember, components.CurrentHealth)
+                if sizeFirst and activeMember~=member and (not world:has(activeMember,components.Targetable)
+                    or world:has(activeMember,components.Sealed) or world:has(activeMember,components.OtherWorld)
+                    or not teams.areEntitiesHostile(entity,activeMember)) then continue end
                 health += math.max(0, memberHealth or 0)
                 if memberHealth == nil or memberHealth > 0 then remaining += 1 end
                 level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
@@ -7754,13 +7778,14 @@ local function tick(now)
     rewardStatus:SetText(rewards.message)
     if rewards.moving then status:SetText(rewards.message); return end
     local maximumRank=math.huge
-    local zoneIndex, zoneEnemies
+    local zoneIndex, zoneEnemies, farmEnemies
     local queue = useZones and zones.worlds[worldId] or nil
     if useZones then
         if queue then zoneIndex, zoneEnemies = ZoneQueue.select(queue.centers, queue.cursor, enemies()) end
         if zoneIndex then maximumRank = table.find(settings.values.priority, "Auto Farm") or 99 end
     elseif (state.running or settings.values.christmasGifts) and mode=="overworld" then
-        for _,enemy in ipairs(enemies()) do
+        farmEnemies=enemies()
+        for _,enemy in ipairs(farmEnemies) do
             if Targeting.gift(enemy,settings.values,mode) or state.running and Targeting.allowed(enemy,settings.values) then
                 maximumRank=table.find(settings.values.priority,"Auto Farm") or 99
                 break
@@ -7813,7 +7838,7 @@ local function tick(now)
     else
         retreating = false
     end
-    local candidates = {}
+    local best
     local questTargets = values.questFirst and rewards:questTargets() or {}
     local instanceCombat=Targeting.instanceCombat(mode,values,state.running)
     if useZones then
@@ -7828,23 +7853,17 @@ local function tick(now)
         queue.cursor = zoneIndex
         zones:highlight(queue.markers[zoneIndex])
     end
-    for _, enemy in ipairs(useZones and zoneEnemies or enemies()) do
+    for _, enemy in ipairs(useZones and zoneEnemies or farmEnemies or enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
         if useZones or Targeting.gift(enemy,values,mode) or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
             if useZones or Targeting.gift(enemy,values,mode) or enemy.distance < 1000 then
-                table.insert(candidates, enemy)
+                best=Targeting.pick(best,enemy,target,values,mode)
                 state.enemiesLeft += enemy.remaining
             end
         end
     end
-    table.sort(candidates, function(a,b)
-        return Targeting.less(a,b,values,mode)
-    end)
-    local enemy
-    for _, candidate in ipairs(candidates) do if candidate.id == target then enemy = candidate break end end
-    enemy = enemy or candidates[1]
-    if candidates[1] and Targeting.gift(candidates[1],values,mode) and not Targeting.gift(enemy,values,mode) then enemy=candidates[1] end
+    local enemy=best
     if not enemy and giftMode and not state.running then
         state.active=nil; target=nil; status:SetText("Waiting for a Christmas gift in this world"); return
     end

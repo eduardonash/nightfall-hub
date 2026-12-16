@@ -100,6 +100,9 @@ function Targeting.less(a, b, settings, mode)
     if Targeting.gift(a,settings,mode) ~= Targeting.gift(b,settings,mode) then
         return Targeting.gift(a,settings,mode)
     end
+    if mode=="overworld" and settings.biggerGroupsFirst and a.remaining~=b.remaining then
+        return a.remaining>b.remaining
+    end
     if mode == "raid" or mode == "defense" or mode == "tower" then
         if (a.santa == true) ~= (b.santa == true) then return a.santa == true end
         if (a.ranged == true) ~= (b.ranged == true) then return a.ranged == true end
@@ -110,12 +113,6 @@ function Targeting.less(a, b, settings, mode)
     local bp = table.find(settings.preferred, b.selectionId or b.character) or math.huge
     if ap ~= bp then return ap < bp end
     if settings.shiny and a.shiny ~= b.shiny then return a.shiny end
-    if mode == "overworld" and (settings.targetingMode or "nearest") == "nearest" and a.distance ~= b.distance then
-        return a.distance < b.distance
-    end
-    if settings.biggerGroupsFirst and mode == "overworld" and a.remaining ~= b.remaining then
-        return a.remaining > b.remaining
-    end
     local metric = metrics[settings.targetingMode]
     if metric then
         local av, bv = a[metric.field], b[metric.field]
@@ -126,6 +123,18 @@ function Targeting.less(a, b, settings, mode)
     end
     if a.distance ~= b.distance then return a.distance < b.distance end
     return a.id < b.id
+end
+
+-- Finish the current group even as its live count drops. Gifts still preempt it.
+function Targeting.pick(best, candidate, target, settings, mode)
+    if candidate.remaining<=0 then return best end
+    if not best then return candidate end
+    if Targeting.gift(best,settings,mode)==Targeting.gift(candidate,settings,mode) then
+        if best.id==target then return best end
+        if candidate.id==target then return candidate end
+    end
+    if Targeting.less(candidate,best,settings,mode) then return candidate end
+    return best
 end
 
 return Targeting
