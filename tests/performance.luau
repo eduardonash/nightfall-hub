@@ -93,38 +93,42 @@ missing:destroy()
 
 particle.cleared=false
 local hookCalls,pauses=0,0
-local safeAPI=table.clone(api)
-safeAPI.safeMode=true
-safeAPI.getFPS=function()hookCalls+=1;error("Mobile safe mode must not query native FPS")end
-safeAPI.setFPS=function()hookCalls+=1;error("Mobile safe mode must not set native FPS")end
-safeAPI.pause=function()pauses+=1 end
-local safe=Performance.new(settings,{world=world,lighting=lighting},safeAPI)
+local touchAPI=table.clone(api)
+touchAPI.touch=true
+touchAPI.getFPS=function()hookCalls+=1;return cap end
+touchAPI.setFPS=function(value)hookCalls+=1;cap=value end
+touchAPI.pause=function()pauses+=1 end
+local mobile=Performance.new(settings,{world=world,lighting=lighting},touchAPI)
 local burst={}
 for index=1,2000 do
     burst[index]=object("Beam",{Enabled=true})
     world.DescendantAdded:fire(burst[index])
 end
-assert(safe:pendingCount()==256,"Spawn backlog must stay bounded")
+assert(mobile:pendingCount()==256,"Spawn backlog must stay bounded")
 world.DescendantAdded:fire(burst[1])
-assert(safe:pendingCount()==256,"Duplicate events must not expand the queue")
-assert(safe:step()==48,"Mobile work must stay within the batch limit")
-drain(safe)
-assert(hookCalls==0 and safe.appliedFPS==nil)
-assert(mesh.RenderFidelity=="Precise" and mesh.CastShadow and mesh.Material=="Metal" and quality.QualityLevel=="Auto")
+assert(mobile:pendingCount()==256,"Duplicate events must not expand the queue")
+assert(mobile:step()==48,"Mobile work must stay within the batch limit")
+drain(mobile)
+assert(hookCalls>0 and mobile.appliedFPS==30 and cap==30)
+assert(mesh.RenderFidelity=="Performance" and not mesh.CastShadow and mesh.Material=="SmoothPlastic" and quality.QualityLevel=="Low")
 assert(not particle.Enabled and particle.Transparency=="original" and not particle.cleared,"Mobile mode must avoid particle clearing and transparency rewrites")
 local detached=object("Beam",{Enabled=true})
 world.DescendantAdded:fire(detached)
 detached.Parent=nil
-safe:step()
+mobile:step()
 assert(detached.Enabled,"Detached objects must be skipped")
-safe:destroy()
-assert(pauses>0 and safe:pendingCount()==0 and hookCalls==0,"Cleanup must batch restoration and release queued work")
+mobile:destroy()
+assert(pauses>0 and mobile:pendingCount()==0 and cap==144,"Cleanup must batch restoration and release queued work")
 assert(particle.Enabled and post.Enabled and lighting.GlobalShadows)
 
+assert(mesh.RenderFidelity=="Precise" and mesh.CastShadow and mesh.Material=="Metal" and quality.QualityLevel=="Auto")
+touchAPI.quality=function() error("unsupported quality") end
 local ticks=0
-safeAPI.clock=function()ticks+=0.0006;return ticks end
-local timed=Performance.new(settings,{world=world,lighting=lighting},safeAPI)
+touchAPI.clock=function()ticks+=0.0006;return ticks end
+local timed=Performance.new(settings,{world=world,lighting=lighting},touchAPI)
 assert(timed:step()==1,"The time budget must stop a batch before its object limit")
+drain(timed)
+assert(mesh.Material=="SmoothPlastic" and not particle.Enabled and cap==30)
 timed:destroy()
 local scene=object("Workspace",{DescendantAdded=signal()})
 local character=object("Model")
@@ -133,7 +137,7 @@ character.Parent=scene
 chest.Parent=scene
 function chest:HasTag(name) return name=="Chest" end
 local players={GetPlayerFromCharacter=function(_,model) return model==character end}
-local protected=Performance.new(settings,{world=scene,lighting=object("Lighting",{DescendantAdded=signal()}),players=players},safeAPI)
+local protected=Performance.new(settings,{world=scene,lighting=object("Lighting",{DescendantAdded=signal()}),players=players},touchAPI)
 local face=object("Decal",{Transparency=0})
 face.Parent=character
 local marker=object("Beam",{Enabled=true})
@@ -143,8 +147,8 @@ protected:apply(marker)
 assert(face.Transparency==0 and marker.Enabled)
 protected:destroy()
 
-safeAPI.clock=function()return 0 end
-local overflow=Performance.new(settings,{world=scene,lighting=lighting},safeAPI)
+touchAPI.clock=function()return 0 end
+local overflow=Performance.new(settings,{world=scene,lighting=lighting},touchAPI)
 drain(overflow)
 for i=1,600 do
     local effect=object("Beam",{Enabled=true})
@@ -156,11 +160,10 @@ drain(overflow)
 assert(not scene.children[600].Enabled,"A burst must trigger a catch-up pass")
 overflow:destroy()
 assert(scene.children[600].Enabled)
-print("Incremental optimization, bounded spawn work, mobile hook exclusions, time budgets and restoration checks passed")
+print("Incremental optimization, bounded spawn work, mobile graphics parity, time budgets and restoration checks passed")
 
 local optIn=table.clone(api)
-optIn.safeMode=true
-optIn.allowFPS=true
+optIn.touch=true
 local limited=Performance.new({BoostFPS=false,FPSCap=45},{world=world,lighting=lighting},optIn)
 assert(cap==45 and limited.appliedFPS==45 and lighting.GlobalShadows)
 limited:destroy()

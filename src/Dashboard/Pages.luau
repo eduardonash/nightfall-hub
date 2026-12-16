@@ -30,10 +30,10 @@ return {
 			toggle("questFirst", "Quest Targets First", true),
 		} },
 		{ "Performance", 1, {
-			toggle("boostFPS", "Boost FPS", false, "Reduce textures, shadows, effects and water detail in small batches. Desktop also lowers material and rendering quality. Turn off to restore."),
+			toggle("boostFPS", "Boost FPS", false, "Reduce textures, shadows, effects and water detail in small batches. Simplify materials and lower rendering quality where supported. Turn off to restore."),
 			toggle("limitFPS", "Enable FPS Limit", false, "Apply the chosen cap. Turning this off keeps your chosen number."),
 			slider("fpsCap", "FPS Limit", 1, 240, 30, "Used when Enable FPS Limit is on. Requires executor support."),
-			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering. Mobile Safe Mode keeps rendering on."),
+			toggle("blackScreen", "Black Screen Mode", false, "Show the farming overlay and disable 3D rendering where supported."),
 		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),

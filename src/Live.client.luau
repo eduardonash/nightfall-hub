@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.25", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.26", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -457,8 +457,7 @@ end)
 
 updateView = function(force)
     local values = settings.values
-    local safe = values.mobileSafe and input.TouchEnabled
-    rendering:update(values.blackScreen and not safe, os.clock(), force)
+    rendering:update(values.blackScreen, os.clock(), force)
     overlay:setView(values.blackScreen, rendering.disabled or rendering.uncertain)
 
     local warning
@@ -469,7 +468,6 @@ updateView = function(force)
     end
     performanceStatus:SetText(warning or performanceError or (optimizer and optimizer.warning)
         or (optimizer and optimizer.appliedFPS and ("FPS limit: " .. optimizer.appliedFPS))
-        or (safe and (values.blackScreen or values.boostFPS) and "Mobile Safe Mode active")
         or (rendering.disabled and "3D rendering off")
         or (optimizer and "Boost FPS active") or "Off")
 end
@@ -481,9 +479,8 @@ local function updatePerformance(mainTick)
     local ok, message = pcall(function()
         if not mainTick then optimizer:step(); return end
         local values = settings.values
-        local mobileSafe = values.mobileSafe and input.TouchEnabled
         local limit = values.limitFPS and values.fpsCap or 0
-        local key = tostring(values.boostFPS) .. "/" .. limit .. "/" .. tostring(mobileSafe)
+        local key = tostring(values.boostFPS) .. "/" .. limit
         if key ~= performanceKey then
             performanceKey, performanceError = key, nil
             if optimizer then optimizer:destroy(); optimizer = nil end
@@ -491,7 +488,7 @@ local function updatePerformance(mainTick)
             if values.boostFPS or limit > 0 then
                 optimizer = Performance.new({ BoostFPS = values.boostFPS, FPSCap = limit }, { world = workspace, lighting = lighting,
                     players = Players, terrain = workspace:FindFirstChildOfClass("Terrain") }, {
-                    safeMode = mobileSafe, allowFPS = values.limitFPS,
+                    touch = input.TouchEnabled,
                     setFPS = setfpscap or environment.setfpscap or environment.set_fps_cap,
                     getFPS = getfpscap or environment.getfpscap or environment.get_fps_cap,
                     meshPerformance = Enum.RenderFidelity.Performance,
@@ -840,7 +837,7 @@ state.setOption = function(id, value)
     if id == "blackOverlay" or id == "disable3D" then id = "blackScreen" end
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
-    if id == "blackScreen" or id == "mobileSafe" then updateView(true) end
+    if id == "blackScreen" then updateView(true) end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" or id=="biggerGroupsFirst" then target=nil end
@@ -879,14 +876,11 @@ function ui:LoadConfig(raw)
         local values = type(profile.__Preferences)=="table" and profile.__Preferences or table.clone(settings.values)
         if type(profile.__Preferences)~="table" then
             for id, field in pairs(settings.fields) do
-                if id == "mobileSafe" then continue end
                 local value = self:GetFlag("live." .. id)
                 if field.catalog then value = map(value, catalogs[field.catalog], true) end
                 values[id] = value
             end
-            values.mobileSafe = nil
         end
-        if values.mobileSafe == nil then values.mobileSafe = profile["live.mobileSafe"] end
         values.priority = profile.__ActivityPriority or values.priority
         values.cards = profile.__RaidCards or values.cards
         values.farm = false
@@ -927,15 +921,5 @@ do
             end
         end)
     end
-end
-if input.TouchEnabled then
-    local field = settings.fields.mobileSafe
-    local compatibility = settingsTab:Section({ Name = "Mobile Compatibility", Side = 2 })
-    controls.mobileSafe = compatibility:Toggle({
-        Name = field.name, Flag = "live.mobileSafe", Default = settings.values.mobileSafe, Tooltip = field.info,
-        Callback = function(value)
-            if not syncing and not state.destroyed then state.setOption("mobileSafe", value) end
-        end,
-    })
 end
 notify("Loaded. Choose a targeting mode and enable Auto Farm. Enemy selection is optional.")

@@ -1,8 +1,12 @@
 # Nightfall Hub
 
+## 1.7.26 · December 15, 2026
+
+Mobile Safe Mode has been removed. Boost FPS applies the same visual changes on touch devices and desktop, including materials, mesh detail and graphics quality where supported. Touch devices process smaller batches per frame. Existing profiles ignore the retired setting.
+
 ## 1.7.25 · December 15, 2026
 
-Farm → Performance → Boost FPS now processes visual changes in small batches each frame. It reduces shadows, textures, water, fog and effects while protecting player characters and tagged chests. Desktop mode also simplifies materials and mesh detail and requests low graphics quality where supported. Mobile Safe Mode skips part and quality edits. The optional FPS limit remains independent. Turning Boost FPS off or unloading restores properties that still have the values applied by the Hub.
+Farm → Performance → Boost FPS now processes visual changes in small batches each frame. It reduces shadows, textures, water, fog and effects while protecting player characters and tagged chests. The optional FPS limit remains independent. Turning Boost FPS off or unloading restores properties that still have the values applied by the Hub.
 
 ## 1.7.24 · December 15, 2026
 
@@ -54,6 +58,6 @@ In Farm → Auto Farm, enable Bigger Groups First to rank eligible groups by liv
 
 Farm → Zone Queue: add markers in placement order, then enable Use Zone Queue and Auto Farm. Zones have a 25-stud radius and are kept per world for the current hub session.
 
-Farm → Performance covers Boost FPS, the optional FPS limit and Black Screen Mode. On touch devices, Settings → Mobile Compatibility includes Mobile Safe Mode. It defaults to on and keeps 3D rendering enabled while skipping mesh edits and particle clearing.
+Farm → Performance covers Boost FPS, the optional FPS limit and Black Screen Mode. On mobile and desktop, Black Screen Mode attempts to disable 3D rendering and the optional FPS limit uses available executor support.
 
 Webhook → Discord Connection is where you enter your URL and test delivery. Session Stats contains Tracked Materials for the overlay, floating panel and Discord reports. Gems and Gold are selected by default. Stats Reports contains the report schedule and Send Stats Now. Event Alerts contains run and summon notifications.

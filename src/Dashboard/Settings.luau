@@ -1,11 +1,6 @@
 local Settings = {}
 
 Settings.activities = { "Missions", "Raid", "World Boss", "Chests", "Quest Items", "Auto Summon", "Auto Farm" }
-local mobileSafe = {
-	id = "mobileSafe", kind = "Toggle", name = "Mobile Safe Mode", default = true,
-	info = "Uses mobile-compatible graphics controls. An enabled FPS limit still applies.",
-}
-
 function Settings.order(value, allowed)
 	local result, seen = {}, {}
 	if type(value) == "table" then
@@ -23,7 +18,7 @@ function Settings.order(value, allowed)
 end
 
 function Settings.new(pages)
-	local self = { fields = { mobileSafe = mobileSafe }, values = {} }
+	local self = { fields = {}, values = {} }
 	for _, page in ipairs(pages) do
 		for _, section in ipairs(page.sections) do
 			for _, field in ipairs(section[3]) do

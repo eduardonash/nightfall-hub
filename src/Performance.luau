@@ -2,11 +2,12 @@ local Performance={}
 
 function Performance.new(config,services,api,saved)
     local self={stopped=false,changes=setmetatable({},{__mode="k"}),connections={}}
-    local safe=api.safeMode==true
-    local canSetFPS = (not safe or api.allowFPS == true) and config.FPSCap > 0
+    -- Touch devices process smaller batches of the same visual changes.
+    local touch=api.touch==true
+    local canSetFPS = config.FPSCap > 0
     local clock=api.clock or os.clock
-    local batchSize=safe and 48 or 160
-    local capacity=safe and 256 or 512
+    local batchSize=touch and 48 or 160
+    local capacity=touch and 256 or 512
     local pending,pendingSet={},{}
     local head,tail,count=1,1,0
     local roots=config.BoostFPS and {services.world,services.lighting} or {}
@@ -14,7 +15,7 @@ function Performance.new(config,services,api,saved)
     local effects={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true}
     local function relevant(object)
         return effects[object.ClassName] or object:IsA("PostEffect") or object:IsA("Light")
-            or (not safe and object:IsA("BasePart")) or object:IsA("Decal") or object:IsA("Texture")
+            or object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture")
             or object:IsA("Explosion") or object:IsA("Atmosphere")
     end
     local overflow=false
@@ -85,7 +86,7 @@ function Performance.new(config,services,api,saved)
             change(object,"CastShadow",false)
             change(object,"Reflectance",0)
             if not object:IsA("Terrain") then change(object,"Material",api.smooth) end
-            if not safe and object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
+            if object:IsA("MeshPart") then change(object,"RenderFidelity",api.meshPerformance) end
         elseif object:IsA("Decal") or object:IsA("Texture") then
             change(object,"Transparency",1)
         elseif object:IsA("Explosion") then
@@ -106,7 +107,7 @@ function Performance.new(config,services,api,saved)
                 change(services.terrain,field,0)
             end
         end
-        if api.quality and not safe then
+        if api.quality then
             local ok,rendering,low=pcall(api.quality)
             if ok and rendering then
                 self.rendering=rendering
@@ -125,7 +126,7 @@ function Performance.new(config,services,api,saved)
             rootIndex,overflow=1,false
         end
         local processed=0
-        local deadline=clock()+(safe and 0.001 or 0.002)
+        local deadline=clock()+(touch and 0.001 or 0.002)
         local preferPending=true
         while processed<batchSize and clock()<deadline do
             local object
