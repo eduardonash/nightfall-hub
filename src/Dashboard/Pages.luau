@@ -86,7 +86,14 @@ return {
 		{ "Options", 2, { toggle("unlockBanners", "Auto Unlock Banners") } },
 	} },
 	{ name = "Quests", sections = {
-		{ "Quests", 1, { toggle("accept", "Auto Accept Quests", true), toggle("claim", "Auto Claim Quests", true), toggle("questTasks", "Do Quest Tasks") } },
+		{ "Quests", 1, { toggle("accept", "Auto Accept Quests", true), toggle("claim", "Auto Claim Quests", true), toggle("questTasks", "Do Quest Tasks", false, "Only runs permitted tasks below. Auto Feed Team and Auto Quest Items are independent.") } },
+        { "Quest Permissions", 1, {
+            toggle("questCollect", "Collect Nearby Quest Items", true, "Collect quest items within 100 studs."),
+            toggle("questEquip", "Allow Team Changes", false, "Allow equip objectives to change your lineup."),
+            select("questChampion", "Quest Champion", "champions", false, "", "Choose one exact copy. It must be equipped to receive fruit."),
+            select("questFruits", "Allowed Quest Fruits", "fruits", true, {}, "Empty blocks all fruit. Quest tasks never buy fruit."),
+            toggle("questFeed", "Allow One Quest Feed", false, "Use one approved fruit for a feeding or leveling objective. Turns off before sending the request."),
+        } },
 		{ "Rewards", 2, { toggle("daily", "Auto Daily Bonus", true), toggle("milestones", "Auto Milestones", true), toggle("discoveries", "Auto Index Rewards", true),
 			toggle("pass", "Auto Champion Pass", true), toggle("freeRewards", "Auto Claim Free Rewards", true) } },
 	} },

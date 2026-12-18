@@ -93,6 +93,8 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                         if not state.destroyed then return settings.values end
                     end, function(message)
                         self.traitMessage = message
+                    end, function()
+                        state.setOption("questFeed", false)
                     end)
                 end
                 if selected.activity == "Chests" then

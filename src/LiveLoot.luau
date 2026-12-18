@@ -9,6 +9,7 @@ local Network=require(R.Network)
 local world=require(R.Shared.ecs.world)
 local C=require(R.Shared.Components)
 local Data=require(R.Client.services.ClientDataService).Fusion
+local Policy=bundled.QuestPolicy()
 local Loot={}
 local magnetized={}
 function Loot.magnet(v)
@@ -38,7 +39,7 @@ function Loot.plans(v)
     local character=player.Character
     if not character then return plans end
     local origin=character:GetPivot().Position
-    if v.questItems or v.questTasks then
+    if v.questItems or Policy.collect(v) then
         local context=Fusion.peek(Context)
         for _,model in ipairs(workspace:QueryDescendants("Model[$" .. QuestItems.ID_ATTRIBUTE .. "]")) do
             local id=model:GetAttribute(QuestItems.ID_ATTRIBUTE)
@@ -46,7 +47,11 @@ function Loot.plans(v)
             if (model:GetPivot().Position-origin).Magnitude<reach then
                 for _,quest in ipairs(QuestLogic.questsFinding(id)) do
                     if QuestLogic.getQuestState(quest,context)=="in_progress" and not QuestLogic.spotFound(quest,id,context) then
-                        table.insert(plans,{activity="Quest Items",flag=v.questTasks and "questTasks" or "questItems",label="Collect quest item",position=model:GetPivot().Position,run=function() return Network.FindQuestItem:InvokeServer(quest) end})
+                        table.insert(plans,{activity="Quest Items",flag=v.questItems and "questItems" or "questTasks",label="Collect quest item",position=model:GetPivot().Position,run=function(current)
+                            local latest=current()
+                            if not latest or not (latest.questItems or Policy.collect(latest)) then return false,"Cancelled" end
+                            return Network.FindQuestItem:InvokeServer(quest)
+                        end})
                         break
                     end
                 end

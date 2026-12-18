@@ -14,7 +14,7 @@ local UIGlobals = require(R.Client.services.ClientUIService.UIGlobals)
 local Quests=require(R.Config.Quests)
 local QuestLogic=require(R.Shared.QuestLogic)
 local QuestContext=require(R.Client.services.ClientQuestContext)
-local Items=require(R.Shared.ItemDefs)
+local Policy=bundled.QuestPolicy()
 local Localize=require(R.Packages.Localize)
 local Progression = {}
 local Lineup=bundled.LiveLineup()
@@ -31,25 +31,44 @@ function Progression.plan(v)
     local equipped = read("EquippedChampions") or {}
     local function isEquipped(uid) return table.find(equipped,uid)~=nil end
     local minorFeed=false
-    if v.questTasks then
+    if v.questTasks and (v.questEquip or v.questFeed) then
         local context=Fusion.peek(QuestContext)
         for questId,progress in pairs(context.questProgress) do
             if QuestLogic.getQuestState(questId,context)=="in_progress" then
                 for index,objective in ipairs(Quests.getQuest(questId).objectives) do
                     if not QuestLogic.evaluateObjective(objective,context,QuestLogic.countOf(progress,index)).met then
                         if objective.kind=="event" and (objective.event=="champion_fed" or objective.event=="champion_level") then minorFeed=true end
-                        if objective.kind=="equip" then
+                        if objective.kind=="equip" and Policy.canEquip(v) then
                             for uid,champion in pairs(champions) do
                                 local definition=Characters.get(champion.id)
                                 if not isEquipped(uid) and (not objective.element or definition.element==objective.element) and (not objective.shiny or champion.shiny) then
                                     local team=Lineup.forQuest(champions,equipped,uid,read("EquipSlots") or 1,Rules)
                                     if team then
-                                        return {flag="questTasks",label="Equip quest champion",run=function() Network.SetEquippedChampions:FireServer(team); return true end}
+                                        return {flag="questTasks",label="Equip quest champion",run=function(current)
+                                            if not Policy.canEquip(current()) then return false,"Cancelled" end
+                                            Network.SetEquippedChampions:FireServer(team)
+                                            return true
+                                        end}
                                     end
                                 end
                             end
                         end
                     end
+                end
+            end
+        end
+    end
+    local uid = v.questChampion
+    if minorFeed and v.questFeed and champions[uid] then
+        for _,fruit in ipairs(v.questFruits or {}) do
+            if Policy.canFeed(v,uid,equipped,fruit) and (items[fruit] or 0)>0 then
+                local selected = {[fruit]=1}
+                if Feed.resolve(champions[uid],selected,Caps.hardForCleared(read("ClearedBosses"))).xpGranted>0 then
+                    return {flag="questFeed",label="Quest feed: "..fruit,run=function(current,_,disarm)
+                        return Policy.feedOnce(current(),uid,read("EquippedChampions") or {},fruit,disarm,function(id,fruitItems)
+                            return request(Network.FeedChampion,id,fruitItems)
+                        end)
+                    end}
                 end
             end
         end
@@ -143,20 +162,14 @@ function Progression.plan(v)
         if v.evolve and Evolve.plan(champions,items,uid) then
             return {flag="evolve",label="Evolve champion",run=function() return request(Network.EvolveChampion,uid) end}
         end
-        local feeding = v.feed and (not v.equippedOnly or isEquipped(uid)) and (#v.levelChampions>0 and table.find(v.levelChampions,uid) or #v.levelChampions==0 and isEquipped(uid)) or minorFeed and isEquipped(uid)
+        local feeding = v.feed and (not v.equippedOnly or isEquipped(uid)) and (#v.levelChampions>0 and table.find(v.levelChampions,uid) or #v.levelChampions==0 and isEquipped(uid))
         if feeding then
-            local fruits=v.fruits
-            if minorFeed and #fruits==0 then
-                fruits={}
-                for item,count in pairs(items) do if count>0 and Items.isFeedable(item) then table.insert(fruits,item) end end
-                table.sort(fruits)
-            end
-            for _,fruit in ipairs(fruits) do
+            for _,fruit in ipairs(v.fruits) do
                 if (items[fruit] or 0)>0 then
                     local selected={[fruit]=1}
                     local preview=Feed.resolve(champion,selected,Caps.hardForCleared(read("ClearedBosses")))
                     if preview.xpGranted>0 then
-                        return {flag=minorFeed and "questTasks" or "feed",label="Feed champion",run=function() return request(Network.FeedChampion,uid,selected) end}
+                        return {flag="feed",label="Feed champion",run=function() return request(Network.FeedChampion,uid,selected) end}
                     end
                 elseif v.feed and v.buyFruit then
                     local merchant=Merchant.get("GoldMerchant")

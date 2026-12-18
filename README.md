@@ -1,5 +1,13 @@
 # Nightfall Hub
 
+## 1.7.31
+
+Under Quests > Quest Permissions, Do Quest Tasks defaults to collecting nearby quest items only. You can turn off collection or separately allow team changes.
+
+For a feeding or leveling objective, choose one exact Quest Champion, equip that copy, select Allowed Quest Fruits and enable Allow One Quest Feed. An empty selection blocks feeding. The Hub spends at most one approved fruit per activation and switches permission off before sending the request, even if the response is lost. Disabling Do Quest Tasks cancels a pending permission. Loading a profile leaves quest feeding and team changes off.
+
+Quest tasks never buy fruit. Auto Feed Team, Buy Fruit For Feeding and Auto Quest Items have separate controls. Disable Auto Feed Team if you only want one-shot quest feeding.
+
 ## 1.7.30
 
 Auto Farm considers every live group in the current area, including groups over 1,000 studs away. Enemy selections match living members of mixed packs. When no eligible group is visible in Desert Race, the Hub checks loaded spawn markers at most once every 1.6 seconds. It respects type selections, level limits and Bigger Groups First, and skips recently visited spots for 20 seconds. The Hub confirms live enemies before attacking. Zone Queue, gift travel and boss-only farming bypass this search.

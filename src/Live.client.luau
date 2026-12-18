@@ -66,13 +66,13 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.30", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.31", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
-local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","christmasGifts","drops"}
+local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","questFeed","questEquip","chests","raidChests","questItems","christmasGifts","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
 local enemyWorlds = {}
@@ -426,6 +426,7 @@ for _, page in ipairs(Pages) do
                     if field.catalog then value = map(value, catalogs[field.catalog], true) end
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
+                    if field.id == "questTasks" and not value and settings.values.questFeed then state.setOption("questFeed",false) end
                     if field.id == "farm" then applyFarmToggle(value) end
                     if updateView and field.id == "blackScreen" then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
@@ -870,6 +871,7 @@ state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
     if id == "blackScreen" then updateView(true) end
+    if id == "questTasks" and not value then settings.values.questFeed=false end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" or id=="biggerGroupsFirst" then target=nil end

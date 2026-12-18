@@ -38,6 +38,34 @@ return AutoExecute
 end
 bundled.loader = [==[loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
 ]==]
+bundled.QuestPolicy = function()
+local Policy = {}
+
+function Policy.canFeed(v, uid, equipped, fruit)
+    return v ~= nil and v.questTasks == true and v.questFeed == true
+        and uid ~= nil and uid ~= "" and uid == v.questChampion
+        and table.find(equipped, uid) ~= nil
+        and type(v.questFruits) == "table" and table.find(v.questFruits, fruit) ~= nil
+end
+
+function Policy.feedOnce(v, uid, equipped, fruit, disarm, send)
+    if not Policy.canFeed(v, uid, equipped, fruit) then return false, "Cancelled" end
+    -- A lost response may still mean the server consumed the fruit.
+    disarm()
+    return send(uid, {[fruit]=1})
+end
+
+function Policy.canEquip(v)
+    return v ~= nil and v.questTasks == true and v.questEquip == true
+end
+
+function Policy.collect(v)
+    return v ~= nil and v.questTasks == true and v.questCollect == true
+end
+
+return Policy
+
+end
 bundled.BannerLabel = function()
 return function(id, banner, getWorld)
     if not banner then return nil end
@@ -4601,7 +4629,14 @@ return {
 		{ "Options", 2, { toggle("unlockBanners", "Auto Unlock Banners") } },
 	} },
 	{ name = "Quests", sections = {
-		{ "Quests", 1, { toggle("accept", "Auto Accept Quests", true), toggle("claim", "Auto Claim Quests", true), toggle("questTasks", "Do Quest Tasks") } },
+		{ "Quests", 1, { toggle("accept", "Auto Accept Quests", true), toggle("claim", "Auto Claim Quests", true), toggle("questTasks", "Do Quest Tasks", false, "Only runs permitted tasks below. Auto Feed Team and Auto Quest Items are independent.") } },
+        { "Quest Permissions", 1, {
+            toggle("questCollect", "Collect Nearby Quest Items", true, "Collect quest items within 100 studs."),
+            toggle("questEquip", "Allow Team Changes", false, "Allow equip objectives to change your lineup."),
+            select("questChampion", "Quest Champion", "champions", false, "", "Choose one exact copy. It must be equipped to receive fruit."),
+            select("questFruits", "Allowed Quest Fruits", "fruits", true, {}, "Empty blocks all fruit. Quest tasks never buy fruit."),
+            toggle("questFeed", "Allow One Quest Feed", false, "Use one approved fruit for a feeding or leveling objective. Turns off before sending the request."),
+        } },
 		{ "Rewards", 2, { toggle("daily", "Auto Daily Bonus", true), toggle("milestones", "Auto Milestones", true), toggle("discoveries", "Auto Index Rewards", true),
 			toggle("pass", "Auto Champion Pass", true), toggle("freeRewards", "Auto Claim Free Rewards", true) } },
 	} },
@@ -5393,7 +5428,7 @@ local UIGlobals = require(R.Client.services.ClientUIService.UIGlobals)
 local Quests=require(R.Config.Quests)
 local QuestLogic=require(R.Shared.QuestLogic)
 local QuestContext=require(R.Client.services.ClientQuestContext)
-local Items=require(R.Shared.ItemDefs)
+local Policy=bundled.QuestPolicy()
 local Localize=require(R.Packages.Localize)
 local Progression = {}
 local Lineup=bundled.LiveLineup()
@@ -5410,25 +5445,44 @@ function Progression.plan(v)
     local equipped = read("EquippedChampions") or {}
     local function isEquipped(uid) return table.find(equipped,uid)~=nil end
     local minorFeed=false
-    if v.questTasks then
+    if v.questTasks and (v.questEquip or v.questFeed) then
         local context=Fusion.peek(QuestContext)
         for questId,progress in pairs(context.questProgress) do
             if QuestLogic.getQuestState(questId,context)=="in_progress" then
                 for index,objective in ipairs(Quests.getQuest(questId).objectives) do
                     if not QuestLogic.evaluateObjective(objective,context,QuestLogic.countOf(progress,index)).met then
                         if objective.kind=="event" and (objective.event=="champion_fed" or objective.event=="champion_level") then minorFeed=true end
-                        if objective.kind=="equip" then
+                        if objective.kind=="equip" and Policy.canEquip(v) then
                             for uid,champion in pairs(champions) do
                                 local definition=Characters.get(champion.id)
                                 if not isEquipped(uid) and (not objective.element or definition.element==objective.element) and (not objective.shiny or champion.shiny) then
                                     local team=Lineup.forQuest(champions,equipped,uid,read("EquipSlots") or 1,Rules)
                                     if team then
-                                        return {flag="questTasks",label="Equip quest champion",run=function() Network.SetEquippedChampions:FireServer(team); return true end}
+                                        return {flag="questTasks",label="Equip quest champion",run=function(current)
+                                            if not Policy.canEquip(current()) then return false,"Cancelled" end
+                                            Network.SetEquippedChampions:FireServer(team)
+                                            return true
+                                        end}
                                     end
                                 end
                             end
                         end
                     end
+                end
+            end
+        end
+    end
+    local uid = v.questChampion
+    if minorFeed and v.questFeed and champions[uid] then
+        for _,fruit in ipairs(v.questFruits or {}) do
+            if Policy.canFeed(v,uid,equipped,fruit) and (items[fruit] or 0)>0 then
+                local selected = {[fruit]=1}
+                if Feed.resolve(champions[uid],selected,Caps.hardForCleared(read("ClearedBosses"))).xpGranted>0 then
+                    return {flag="questFeed",label="Quest feed: "..fruit,run=function(current,_,disarm)
+                        return Policy.feedOnce(current(),uid,read("EquippedChampions") or {},fruit,disarm,function(id,fruitItems)
+                            return request(Network.FeedChampion,id,fruitItems)
+                        end)
+                    end}
                 end
             end
         end
@@ -5522,20 +5576,14 @@ function Progression.plan(v)
         if v.evolve and Evolve.plan(champions,items,uid) then
             return {flag="evolve",label="Evolve champion",run=function() return request(Network.EvolveChampion,uid) end}
         end
-        local feeding = v.feed and (not v.equippedOnly or isEquipped(uid)) and (#v.levelChampions>0 and table.find(v.levelChampions,uid) or #v.levelChampions==0 and isEquipped(uid)) or minorFeed and isEquipped(uid)
+        local feeding = v.feed and (not v.equippedOnly or isEquipped(uid)) and (#v.levelChampions>0 and table.find(v.levelChampions,uid) or #v.levelChampions==0 and isEquipped(uid))
         if feeding then
-            local fruits=v.fruits
-            if minorFeed and #fruits==0 then
-                fruits={}
-                for item,count in pairs(items) do if count>0 and Items.isFeedable(item) then table.insert(fruits,item) end end
-                table.sort(fruits)
-            end
-            for _,fruit in ipairs(fruits) do
+            for _,fruit in ipairs(v.fruits) do
                 if (items[fruit] or 0)>0 then
                     local selected={[fruit]=1}
                     local preview=Feed.resolve(champion,selected,Caps.hardForCleared(read("ClearedBosses")))
                     if preview.xpGranted>0 then
-                        return {flag=minorFeed and "questTasks" or "feed",label="Feed champion",run=function() return request(Network.FeedChampion,uid,selected) end}
+                        return {flag="feed",label="Feed champion",run=function() return request(Network.FeedChampion,uid,selected) end}
                     end
                 elseif v.feed and v.buyFruit then
                     local merchant=Merchant.get("GoldMerchant")
@@ -5574,6 +5622,7 @@ local Network=require(R.Network)
 local world=require(R.Shared.ecs.world)
 local C=require(R.Shared.Components)
 local Data=require(R.Client.services.ClientDataService).Fusion
+local Policy=bundled.QuestPolicy()
 local Loot={}
 local magnetized={}
 function Loot.magnet(v)
@@ -5603,7 +5652,7 @@ function Loot.plans(v)
     local character=player.Character
     if not character then return plans end
     local origin=character:GetPivot().Position
-    if v.questItems or v.questTasks then
+    if v.questItems or Policy.collect(v) then
         local context=Fusion.peek(Context)
         for _,model in ipairs(workspace:QueryDescendants("Model[$" .. QuestItems.ID_ATTRIBUTE .. "]")) do
             local id=model:GetAttribute(QuestItems.ID_ATTRIBUTE)
@@ -5611,7 +5660,11 @@ function Loot.plans(v)
             if (model:GetPivot().Position-origin).Magnitude<reach then
                 for _,quest in ipairs(QuestLogic.questsFinding(id)) do
                     if QuestLogic.getQuestState(quest,context)=="in_progress" and not QuestLogic.spotFound(quest,id,context) then
-                        table.insert(plans,{activity="Quest Items",flag=v.questTasks and "questTasks" or "questItems",label="Collect quest item",position=model:GetPivot().Position,run=function() return Network.FindQuestItem:InvokeServer(quest) end})
+                        table.insert(plans,{activity="Quest Items",flag=v.questItems and "questItems" or "questTasks",label="Collect quest item",position=model:GetPivot().Position,run=function(current)
+                            local latest=current()
+                            if not latest or not (latest.questItems or Policy.collect(latest)) then return false,"Cancelled" end
+                            return Network.FindQuestItem:InvokeServer(quest)
+                        end})
                         break
                     end
                 end
@@ -6007,6 +6060,8 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                         if not state.destroyed then return settings.values end
                     end, function(message)
                         self.traitMessage = message
+                    end, function()
+                        state.setOption("questFeed", false)
                     end)
                 end
                 if selected.activity == "Chests" then
@@ -7298,13 +7353,13 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.30", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.31", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
-local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","chests","raidChests","questItems","christmasGifts","drops"}
+local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","questFeed","questEquip","chests","raidChests","questItems","christmasGifts","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
 local enemyWorlds = {}
@@ -7658,6 +7713,7 @@ for _, page in ipairs(Pages) do
                     if field.catalog then value = map(value, catalogs[field.catalog], true) end
                     local ok, message = settings:set(field.id, value, catalogs)
                     if not ok then notify(message); sync(); return end
+                    if field.id == "questTasks" and not value and settings.values.questFeed then state.setOption("questFeed",false) end
                     if field.id == "farm" then applyFarmToggle(value) end
                     if updateView and field.id == "blackScreen" then updateView(true) end
                     if field.id == "zoneQueue" then target=nil; zones:reset() end
@@ -8102,6 +8158,7 @@ state.setOption = function(id, value)
     local ok, message = settings:set(id, value, catalogs)
     if not ok then error(message) end
     if id == "blackScreen" then updateView(true) end
+    if id == "questTasks" and not value then settings.values.questFeed=false end
     if id == "farm" then applyFarmToggle(settings.values.farm) end
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" or id=="biggerGroupsFirst" then target=nil end
