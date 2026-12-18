@@ -5168,6 +5168,7 @@ function Game.catalogs(preferences)
         if Merchants.isOpen(merchant,workspace:GetServerTimeNow()) then
             for _, index in ipairs(Merchants.listedOffers(merchant.offers,cleared)) do
                 local offer = merchant.offers[index]
+                if not offer or not offer.itemId then continue end
                 local shop=merchant.displayName:gsub(" Merchant$","")
                 local price=offer.price>=1000 and string.format("%gk",offer.price/1000) or tostring(offer.price)
                 local currency=Items.get(merchant.currencyId).displayName
@@ -5287,7 +5288,7 @@ function Game.new(state,settings)
             local merchant=Merchants.get(merchantId)
             local offer=merchant and merchant.offers[tonumber(index)]
             local serverNow=workspace:GetServerTimeNow()
-            if offer and Merchants.isOpen(merchant,serverNow) and Merchants.isOfferUnlocked(offer,Game.read("ClearedBosses")) then
+            if offer and offer.itemId and Merchants.isOpen(merchant,serverNow) and Merchants.isOfferUnlocked(offer,Game.read("ClearedBosses")) then
                 local quantity=Merchants.getPackSize(offer)*v.shopQuantity
                 local weekly=(Game.read("MerchantWeeklyBuys") or {})[Merchants.weeklyKey(merchantId,offer.itemId)]
                 local left=Merchants.weeklyLeft(offer,weekly,Quests.dailyWeekOf(serverNow))
@@ -7264,7 +7265,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.28", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.29", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)

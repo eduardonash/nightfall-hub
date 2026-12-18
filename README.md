@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.29
+
+The item shop and auto-buy skip mount offers such as the Candy Cane Merchant snowboard. This prevents a missing item ID from stopping startup.
+
 ## 1.7.28
 
 Hub startup skips missing banner definitions and keeps banners visible when their world is unavailable. The label uses the world ID when available.
