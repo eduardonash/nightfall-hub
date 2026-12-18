@@ -66,13 +66,13 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.31", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.32", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
-local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","questFeed","questEquip","chests","raidChests","questItems","christmasGifts","drops"}
+local transactionFlags={"defense","summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","questFeed","questEquip","chests","raidChests","questItems","christmasGifts","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
 local enemyWorlds = {}
@@ -113,7 +113,7 @@ local function enemies()
     for id, summary in pairs(packs.activeSummaries()) do
         local member = summary.members[1]
         local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==area
-        if sizeFirst and inArea then
+        if (sizeFirst or inInstance and settings.values.defense) and inArea then
             member=nil
             for _,unit in ipairs(summary.members) do
                 local hp=world:get(unit,components.CurrentHealth)
@@ -179,6 +179,8 @@ local function refresh()
     local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
     settings.fields.pulls.max=maximum
     catalogs.summonCapacity={{id=tostring(maximum),label=tostring(extra)}}
+    catalogs.defenseOptions={{id="might",label="Might"},{id="frenzy",label="Frenzy"},{id="finisher",label="Finisher"},
+        {id="quickcast",label="Quickcast"},{id="fortitude",label="Fortitude"},{id="reinforcements",label="Reinforcements"}}
     catalogs.targetingModes=Targeting.modes
     catalogs.enemyCategories=Targeting.categories
     local seen, list = {}, {}
@@ -229,6 +231,9 @@ local function emit(kind,data)
     eventSequence+=1
     webhook:enqueue(kind,data,kind.."/"..eventSequence)
 end
+local Defense=bundled.Defense()
+local defense=Defense.new()
+state.defense=defense
 local controllers=bundled.LiveController().new(state,settings,bundled.LiveProgression(),bundled.LiveLoot(),bundled.LiveRuns(),emit)
 gameActions.emit=emit
 ui.Config.Rounded = true
@@ -667,6 +672,21 @@ local function tick(now)
     if mode ~= "overworld" then controllers:collectDrops() end
     webhookStatus:SetText(webhook.message)
     if fusion.peek(transition.Active) then status:SetText("Waiting for instance transition"); return end
+    local defending=mode=="defense" and settings.values.defense
+    local defenseLabel,goal,farmEnemies
+    if defending then
+        local ended
+        farmEnemies=enemies()
+        defenseLabel,ended=defense:update(settings.values,now,controllers.runs,#farmEnemies>0)
+        state.defenseLabel=defenseLabel
+        state.overlayActivity=defenseLabel
+        local maps=workspace:FindFirstChild("Maps")
+        goal=Defense.crystal(maps and maps:FindFirstChild("primary"))
+        if ended then target=nil; state.active=nil; status:SetText(defenseLabel); return end
+    else
+        state.defenseLabel=nil
+        defense:reset()
+    end
     castAbilities(now)
     if now-lastCatalogCheck>=3 then
         lastCatalogCheck=now
@@ -679,11 +699,11 @@ local function tick(now)
             target=nil
         end
     end
-    if not gameActions.busy and not controllers.busy then rewards:tick(now) end
+    if not defending and not gameActions.busy and not controllers.busy then rewards:tick(now) end
     rewardStatus:SetText(rewards.message)
     if rewards.moving then status:SetText(rewards.message); return end
     local maximumRank=math.huge
-    local zoneIndex, zoneEnemies, farmEnemies
+    local zoneIndex, zoneEnemies
     local queue = useZones and zones.worlds[worldId] or nil
     if useZones then
         if queue then zoneIndex, zoneEnemies = ZoneQueue.select(queue.centers, queue.cursor, enemies()) end
@@ -709,7 +729,7 @@ local function tick(now)
         local summon=gameActions:summonPlan(settings.values,LiveGame.read("Items") or {})
         if summon then controllerRank=math.min(controllerRank,(table.find(settings.values.priority,"Auto Summon") or 99)-0.5) end
     end
-    if not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
+    if not defending and not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
     traitStatus:SetText(controllers.traitMessage or "Ready")
     if controllers.busy then status:SetText(controllers.message); return end
     if not rewards.busy then gameActions:tick(now,maximumRank,giftWorld ~= nil) end
@@ -726,7 +746,7 @@ local function tick(now)
         return
     end
     local giftMode = mode=="overworld" and settings.values.christmasGifts
-    if not giftMode and not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
+    if not defending and not giftMode and not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
     local values = settings.values
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -734,7 +754,7 @@ local function tick(now)
     if not humanoid or not root or humanoid.Health <= 0 then
         state.active = nil; target = nil; status:SetText("Waiting for respawn"); return
     end
-    if values.retreat then
+    if values.retreat and not defending then
         local health = controllers:teamHealth()
         local waiting = Targeting.shouldRetreat(retreating, health, values.retreatBelow, values.returnAt)
         if waiting and not retreating then network.RetreatUnits:FireServer(); target = nil end
@@ -760,8 +780,9 @@ local function tick(now)
     end
     for _, enemy in ipairs(useZones and zoneEnemies or farmEnemies or enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
-        if useZones or Targeting.gift(enemy,values,mode) or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
+        if useZones or Targeting.gift(enemy,values,mode) or defending or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
+            if goal then enemy.toCrystal=(enemy.position-goal).Magnitude end
             best=Targeting.pick(best,enemy,target,values,mode)
             state.enemiesLeft += enemy.remaining
         end
@@ -774,7 +795,7 @@ local function tick(now)
         state.active, target = nil, nil
         if state.running and worldId and not useZones and not giftWorld and not rewards.busy
             and searchWorld(now, worldId, root, character, values) then return end
-        status:SetText("Waiting for eligible enemies. Check category, selected types and level cap.")
+        status:SetText(defenseLabel or "Waiting for eligible enemies. Check category, selected types and level cap.")
         return
     end
     if enemy.id ~= target then target, targetSince, teamWaitUntil = enemy.id, now, nil end
@@ -782,8 +803,8 @@ local function tick(now)
         target = nil; network.RetreatUnits:FireServer(); cooldown = now + 5
         state.error = "Target timed out. Retrying in 5 seconds"; return
     end
-    state.active = "Auto Farm"
-    local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    state.active = defending and "Defense" or "Auto Farm"
+    local activity = defenseLabel or useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
     if Targeting.gift(enemy,values,mode) then activity="Christmas gift" end
     local waitForTeam = mode == "raid" and values.raidWaitForTeam or mode == "overworld" and values.waitForTeam
     state.overlayActivity = activity .. " · " .. enemy.label
@@ -831,7 +852,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
         if not mainTick then gameActions:tickShop(now); return end
         tracker:tick(now)
         if overlay:isVisible() and now >= nextOverlay then
-            local activity = state.enemiesLeft > 0 and state.overlayActivity
+            local activity = state.defenseLabel or state.enemiesLeft > 0 and state.overlayActivity
                 or (state.running and "Waiting for enemies" or "Auto Farm idle")
             overlay:update(activity, state.enemiesLeft, tracker:snapshot(now,true))
             nextOverlay = now + 1
@@ -847,7 +868,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
         state.error = tostring(message)
         cooldown = now + math.min(15, 2 ^ state.attempts)
         status:SetText("Error · " .. state.error)
-        if state.attempts >= 3 then stop(); notify(state.error) end
+        if state.attempts >= 3 then stop(); if settings.values.defense then state.setOption("defense",false) end; notify(state.error) end
     end
 end)
 state.status = function() return { running = state.running, active = state.active, error = state.error,
@@ -950,7 +971,7 @@ do
             if state.destroyed then return end
             if phase == Enum.TeleportState.Failed then startup.queued = false end
             if phase == Enum.TeleportState.Started or phase == Enum.TeleportState.InProgress then
-                local message = startup:depart()
+                local message = startup:depart(Defense.resume(settings.values))
                 if message then notify(message) end
             end
         end)

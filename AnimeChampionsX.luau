@@ -7,7 +7,7 @@ function AutoExecute.new(universe, queue, loader)
     local self = { available = type(queue) == "function", queued = false }
     self.enabled = self.available
     -- Wait for departure so unloading the Hub can cancel automatic travel.
-    function self:depart()
+    function self:depart(resume)
         if not self.available or not self.enabled or self.queued then return end
         self.queued = true
         local source = string.format([[
@@ -23,7 +23,7 @@ local ok, err = pcall(function()
 end)
 env.NightfallHubStarting = nil
 if not ok then warn("Nightfall Hub failed to reopen: " .. tostring(err)) end
-]], universe, loader)
+]], universe, loader .. (resume or ""))
         local ok, result = pcall(queue, source)
         if not ok or result == false then
             self.queued = false
@@ -38,6 +38,114 @@ return AutoExecute
 end
 bundled.loader = [==[loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
 ]==]
+bundled.Defense = function()
+local Defense = {}
+local priority = {"might","frenzy","finisher","quickcast","fortitude","reinforcements"}
+
+function Defense.card(offer, preferred)
+    if not offer or offer.chosen or not offer.runId or not offer.wave or not offer.choices then return end
+    if preferred and table.find(offer.choices,preferred) then return preferred end
+    for _,id in ipairs(priority) do
+        if table.find(offer.choices,id) then return id end
+    end
+    return offer.choices[1]
+end
+
+function Defense.action(v, wave, offer, available, now, outcome, occupied)
+    if not v.defense then return end
+    if outcome=="victory" or outcome=="defeat" then
+        if v.defenseRetry then return "retry" end
+        return
+    end
+    if offer and not offer.chosen then
+        if v.defenseCards then
+            local card=Defense.card(offer,v.defensePreferred)
+            if card then return "card",card end
+        end
+        return
+    end
+    if not occupied and v.defenseWaves and wave and wave>0 and available and available>0 and now>=available then return "wave" end
+end
+
+function Defense.crystal(map)
+    local lanes=map and map:FindFirstChild("Lanes")
+    local bridge=lanes and lanes:FindFirstChild("Bridge")
+    local goal=bridge and bridge:FindFirstChild("2")
+    return goal and goal.Position
+end
+
+function Defense.resume(v)
+    if not v.defense then return "" end
+    return string.format([[
+
+local hub=getgenv().AnimeChampionsDashboard
+if hub and hub.audit and hub.audit().mode=="defense" then
+    hub.setOption("defensePreferred",%q)
+    hub.setOption("defenseCards",%s)
+    hub.setOption("defenseWaves",%s)
+    hub.setOption("defenseRetry",%s)
+    hub.setOption("defense",true)
+end
+]],v.defensePreferred or "might",tostring(v.defenseCards==true),tostring(v.defenseWaves==true),tostring(v.defenseRetry==true))
+end
+
+function Defense.new()
+    local r=game.ReplicatedStorage
+    local peek=require(r.Packages.Fusion).peek
+    local globals=require(r.Client.services.ClientUIService.UIGlobals)
+    local results=require(r.Client.services.ClientMatchResultsService)
+    local network=require(r.Network)
+    local self={}
+    function self:reset()
+        self.key=nil
+        self.attempts=0
+        self.nextAt=0
+        self.finished=nil
+    end
+    self:reset()
+    function self:update(v,now,run,occupied)
+        local wave=peek(globals.DefenseWaveNumber) or 0
+        local lives=peek(globals.DefenseLives)
+        local cap=peek(globals.DefenseMaxLives)
+        local offer=peek(globals.DefenseOffer)
+        local available=peek(globals.DefenseNextWaveAvailableAt)
+        local time=workspace:GetServerTimeNow()
+        local outcome=peek(results.Outcome) or (run.snapshot and run.snapshot.status)
+        local ended=outcome=="victory" or outcome=="defeat"
+        local action,card=Defense.action(v,wave,offer,available,time,outcome,occupied)
+        local label="Wave "..wave.." | Crystal "..(lives or "?").."/"..(cap or "?")
+        if ended then
+            self.finished=self.finished or now
+            label..=action and " | Retry" or " | Finished"
+        elseif offer and not offer.chosen then
+            label..=" | "..(card or "Choose a card")
+        elseif available and available>0 then
+            label..=occupied and " | Clearing" or " | Next wave "..math.max(0,math.ceil(available-time)).."s"
+        end
+        if not action then self:reset(); return label,ended end
+        local key=action.."/"..wave.."/"..tostring(offer and offer.runId)
+        if key~=self.key then self.key=key; self.attempts=0; self.nextAt=0 end
+        if now>=self.nextAt and self.attempts<3 then
+            if action=="retry" and (now-self.finished<2 or not peek(results.HasMatchResults)) then return label,ended end
+            self.attempts+=1
+            self.nextAt=now+3
+            if action=="card" then
+                network.Defense_PickCard:FireServer(offer.runId,offer.wave,card)
+            elseif action=="wave" then
+                network.Defense_RequestNextWave:FireServer(wave)
+            else
+                results.SetVote("retry")
+                self.nextAt=math.huge
+            end
+            self.last=action.."/"..(card or wave)
+        end
+        return label,ended
+    end
+    return self
+end
+return Defense
+
+end
 bundled.QuestPolicy = function()
 local Policy = {}
 
@@ -4641,7 +4749,14 @@ return {
 			toggle("pass", "Auto Champion Pass", true), toggle("freeRewards", "Auto Claim Free Rewards", true) } },
 	} },
 	{ name = "Gamemodes", sections = {
-		{ "Missions", 1, { toggle("missions", "Auto Missions"), toggle("missionReady", "Wait Until Strong Enough", true),
+		{ "Defense", 1, {
+            toggle("defense", "Auto Defense", false, "Queue solo or ready an existing Defense lobby. Protect the crystal independently of Auto Farm."),
+            toggle("defenseCards", "Auto Pick Upgrades", true),
+            select("defensePreferred", "Preferred Upgrade", "defenseOptions", false, "might"),
+            toggle("defenseWaves", "Start Next Wave", true),
+            toggle("defenseRetry", "Retry Defense", true),
+        } },
+        { "Missions", 1, { toggle("missions", "Auto Missions"), toggle("missionReady", "Wait Until Strong Enough", true),
 			toggle("skipScenes", "Skip Story Scenes", true) } },
 		{ "After a Run", 1, {
 			select("afterMission", "After A Mission", "afterRun", false, "world"),
@@ -5741,6 +5856,7 @@ function Runs.new(state,settings,emit)
         local v=settings.values
         local mode=F.peek(Globals.GamemodeId)
         local context=F.peek(Context)
+        if mode=="defense" and v.defense then return nil end
         if mode~="overworld" then
             if v.skipScenes and F.peek(Globals.SceneHold) then
                 return {activity="Missions",flag="skipScenes",label="Continue story scene",run=function() Network.StageScene_Continue:FireServer(); return true end}
@@ -5783,6 +5899,25 @@ function Runs.new(state,settings,emit)
             return nil
         end
         local lobby=F.peek(Lobby.CurrentLobby)
+        if v.defense then
+            if lobby then
+                if lobby.gamemodeId~="defense" then self.message="Waiting for existing lobby"; return end
+                local readyState=F.peek(Lobby.ReadyStatus)
+                if lobby.state~="selecting" or F.peek(Lobby.IsReady) or not readyState
+                    or readyState.why_not and readyState.why_not~="" then return end
+                return {activity="Defense",flag="defense",label="Ready for Defense",successDelay=5,run=function()
+                    if F.peek(Lobby.CurrentLobby)~=lobby or F.peek(Lobby.IsReady) then return false,"Lobby changed" end
+                    Lobby.ToggleReady()
+                    return true
+                end}
+            end
+            if not Party.chooseDefense(F.peek(Data.ClearedBosses)) then self.message="Defense locked"; return end
+            return {activity="Defense",flag="defense",label="Start solo Defense",successDelay=10,run=function()
+                if F.peek(Lobby.CurrentLobby) then return false,"Lobby changed" end
+                Network.Lobby_SetChosenDefense:FireServer(nil)
+                return true
+            end}
+        end
         if lobby and (v.missions or v.raids) then
             if v.leaveJoined and #lobby.memberUserIds>1 then
                 return {activity="Missions",flag="leaveJoined",label="Leave joined lobby",run=function() Lobby.Leave(); return true end}
@@ -6029,7 +6164,7 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
         for _,plan in ipairs(plans) do
             local record=self.failures[plan.key or plan.label]
             local rank=table.find(values.priority,plan.activity) or 99
-            local allowed=plan.activity=="Champions" or rank<=(maximumRank or math.huge)
+            local allowed=plan.activity=="Defense" or plan.activity=="Champions" or rank<=(maximumRank or math.huge)
             if allowed and not (plan.key and self.completed[plan.key]) and not (record and (record.attempts>=3 or now<record.retryAt)) then selected=plan; break end
         end
         if not selected then
@@ -6228,7 +6363,8 @@ end
 function Targeting.instanceCombat(mode,settings,farming)
     if mode=="raid" then return farming or settings.raids end
     if mode=="stage" then return farming or settings.missions or settings.boss end
-    return (mode=="defense" or mode=="tower") and farming or false
+    if mode=="defense" then return farming or settings.defense==true end
+    return mode=="tower" and farming or false
 end
 
 function Targeting.allowed(enemy, settings, ignoreSelection)
@@ -6279,6 +6415,14 @@ end
 function Targeting.pick(best, candidate, target, settings, mode)
     if candidate.remaining<=0 then return best end
     if not best then return candidate end
+    if mode=="defense" and settings.defense and candidate.toCrystal and best.toCrystal then
+        local chest = candidate.character=="defense_gem_chest"
+        if chest ~= (best.character=="defense_gem_chest") then return chest and best or candidate end
+        -- Keep the engaged group unless another lane is meaningfully closer.
+        local a=candidate.toCrystal-(candidate.id==target and 24 or 0)
+        local b=best.toCrystal-(best.id==target and 24 or 0)
+        if a~=b then return a<b and candidate or best end
+    end
     if Targeting.gift(best,settings,mode)==Targeting.gift(candidate,settings,mode) then
         if best.id==target then return best end
         if candidate.id==target then return candidate end
@@ -7353,13 +7497,13 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.31", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.32", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
 settings.fields.shopQuantity.max = LiveGame.shopQuantityLimit
 local gameActions = LiveGame.new(state, settings)
-local transactionFlags={"summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","questFeed","questEquip","chests","raidChests","questItems","christmasGifts","drops"}
+local transactionFlags={"defense","summon","unlockBanners","buy","repair","newest","ascend","evolve","reroll","feed","buyFruit","dismantle","missions","raids","boss","questTasks","questFeed","questEquip","chests","raidChests","questItems","christmasGifts","drops"}
 local catalogs, controls, orders = {}, {}, {}
 local enemySelections={}
 local enemyWorlds = {}
@@ -7400,7 +7544,7 @@ local function enemies()
     for id, summary in pairs(packs.activeSummaries()) do
         local member = summary.members[1]
         local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==area
-        if sizeFirst and inArea then
+        if (sizeFirst or inInstance and settings.values.defense) and inArea then
             member=nil
             for _,unit in ipairs(summary.members) do
                 local hp=world:get(unit,components.CurrentHealth)
@@ -7466,6 +7610,8 @@ local function refresh()
     local maximum,extra=LiveGame.pullCapacity(settings.values.banner)
     settings.fields.pulls.max=maximum
     catalogs.summonCapacity={{id=tostring(maximum),label=tostring(extra)}}
+    catalogs.defenseOptions={{id="might",label="Might"},{id="frenzy",label="Frenzy"},{id="finisher",label="Finisher"},
+        {id="quickcast",label="Quickcast"},{id="fortitude",label="Fortitude"},{id="reinforcements",label="Reinforcements"}}
     catalogs.targetingModes=Targeting.modes
     catalogs.enemyCategories=Targeting.categories
     local seen, list = {}, {}
@@ -7516,6 +7662,9 @@ local function emit(kind,data)
     eventSequence+=1
     webhook:enqueue(kind,data,kind.."/"..eventSequence)
 end
+local Defense=bundled.Defense()
+local defense=Defense.new()
+state.defense=defense
 local controllers=bundled.LiveController().new(state,settings,bundled.LiveProgression(),bundled.LiveLoot(),bundled.LiveRuns(),emit)
 gameActions.emit=emit
 ui.Config.Rounded = true
@@ -7954,6 +8103,21 @@ local function tick(now)
     if mode ~= "overworld" then controllers:collectDrops() end
     webhookStatus:SetText(webhook.message)
     if fusion.peek(transition.Active) then status:SetText("Waiting for instance transition"); return end
+    local defending=mode=="defense" and settings.values.defense
+    local defenseLabel,goal,farmEnemies
+    if defending then
+        local ended
+        farmEnemies=enemies()
+        defenseLabel,ended=defense:update(settings.values,now,controllers.runs,#farmEnemies>0)
+        state.defenseLabel=defenseLabel
+        state.overlayActivity=defenseLabel
+        local maps=workspace:FindFirstChild("Maps")
+        goal=Defense.crystal(maps and maps:FindFirstChild("primary"))
+        if ended then target=nil; state.active=nil; status:SetText(defenseLabel); return end
+    else
+        state.defenseLabel=nil
+        defense:reset()
+    end
     castAbilities(now)
     if now-lastCatalogCheck>=3 then
         lastCatalogCheck=now
@@ -7966,11 +8130,11 @@ local function tick(now)
             target=nil
         end
     end
-    if not gameActions.busy and not controllers.busy then rewards:tick(now) end
+    if not defending and not gameActions.busy and not controllers.busy then rewards:tick(now) end
     rewardStatus:SetText(rewards.message)
     if rewards.moving then status:SetText(rewards.message); return end
     local maximumRank=math.huge
-    local zoneIndex, zoneEnemies, farmEnemies
+    local zoneIndex, zoneEnemies
     local queue = useZones and zones.worlds[worldId] or nil
     if useZones then
         if queue then zoneIndex, zoneEnemies = ZoneQueue.select(queue.centers, queue.cursor, enemies()) end
@@ -7996,7 +8160,7 @@ local function tick(now)
         local summon=gameActions:summonPlan(settings.values,LiveGame.read("Items") or {})
         if summon then controllerRank=math.min(controllerRank,(table.find(settings.values.priority,"Auto Summon") or 99)-0.5) end
     end
-    if not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
+    if not defending and not rewards.busy and not gameActions.busy then controllers:tick(now,controllerRank) end
     traitStatus:SetText(controllers.traitMessage or "Ready")
     if controllers.busy then status:SetText(controllers.message); return end
     if not rewards.busy then gameActions:tick(now,maximumRank,giftWorld ~= nil) end
@@ -8013,7 +8177,7 @@ local function tick(now)
         return
     end
     local giftMode = mode=="overworld" and settings.values.christmasGifts
-    if not giftMode and not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
+    if not defending and not giftMode and not state.running and not settings.values.missions and not settings.values.raids and not settings.values.boss then status:SetText(controllers.message); return end
     local values = settings.values
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -8021,7 +8185,7 @@ local function tick(now)
     if not humanoid or not root or humanoid.Health <= 0 then
         state.active = nil; target = nil; status:SetText("Waiting for respawn"); return
     end
-    if values.retreat then
+    if values.retreat and not defending then
         local health = controllers:teamHealth()
         local waiting = Targeting.shouldRetreat(retreating, health, values.retreatBelow, values.returnAt)
         if waiting and not retreating then network.RetreatUnits:FireServer(); target = nil end
@@ -8047,8 +8211,9 @@ local function tick(now)
     end
     for _, enemy in ipairs(useZones and zoneEnemies or farmEnemies or enemies()) do
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
-        if useZones or Targeting.gift(enemy,values,mode) or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
+        if useZones or Targeting.gift(enemy,values,mode) or defending or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
+            if goal then enemy.toCrystal=(enemy.position-goal).Magnitude end
             best=Targeting.pick(best,enemy,target,values,mode)
             state.enemiesLeft += enemy.remaining
         end
@@ -8061,7 +8226,7 @@ local function tick(now)
         state.active, target = nil, nil
         if state.running and worldId and not useZones and not giftWorld and not rewards.busy
             and searchWorld(now, worldId, root, character, values) then return end
-        status:SetText("Waiting for eligible enemies. Check category, selected types and level cap.")
+        status:SetText(defenseLabel or "Waiting for eligible enemies. Check category, selected types and level cap.")
         return
     end
     if enemy.id ~= target then target, targetSince, teamWaitUntil = enemy.id, now, nil end
@@ -8069,8 +8234,8 @@ local function tick(now)
         target = nil; network.RetreatUnits:FireServer(); cooldown = now + 5
         state.error = "Target timed out. Retrying in 5 seconds"; return
     end
-    state.active = "Auto Farm"
-    local activity = useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
+    state.active = defending and "Defense" or "Auto Farm"
+    local activity = defenseLabel or useZones and string.format("Zone %d/%d", zoneIndex, #queue.centers) or "Auto Farm"
     if Targeting.gift(enemy,values,mode) then activity="Christmas gift" end
     local waitForTeam = mode == "raid" and values.raidWaitForTeam or mode == "overworld" and values.waitForTeam
     state.overlayActivity = activity .. " · " .. enemy.label
@@ -8118,7 +8283,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
         if not mainTick then gameActions:tickShop(now); return end
         tracker:tick(now)
         if overlay:isVisible() and now >= nextOverlay then
-            local activity = state.enemiesLeft > 0 and state.overlayActivity
+            local activity = state.defenseLabel or state.enemiesLeft > 0 and state.overlayActivity
                 or (state.running and "Waiting for enemies" or "Auto Farm idle")
             overlay:update(activity, state.enemiesLeft, tracker:snapshot(now,true))
             nextOverlay = now + 1
@@ -8134,7 +8299,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
         state.error = tostring(message)
         cooldown = now + math.min(15, 2 ^ state.attempts)
         status:SetText("Error · " .. state.error)
-        if state.attempts >= 3 then stop(); notify(state.error) end
+        if state.attempts >= 3 then stop(); if settings.values.defense then state.setOption("defense",false) end; notify(state.error) end
     end
 end)
 state.status = function() return { running = state.running, active = state.active, error = state.error,
@@ -8237,7 +8402,7 @@ do
             if state.destroyed then return end
             if phase == Enum.TeleportState.Failed then startup.queued = false end
             if phase == Enum.TeleportState.Started or phase == Enum.TeleportState.InProgress then
-                local message = startup:depart()
+                local message = startup:depart(Defense.resume(settings.values))
                 if message then notify(message) end
             end
         end)

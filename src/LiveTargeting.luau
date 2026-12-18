@@ -78,7 +78,8 @@ end
 function Targeting.instanceCombat(mode,settings,farming)
     if mode=="raid" then return farming or settings.raids end
     if mode=="stage" then return farming or settings.missions or settings.boss end
-    return (mode=="defense" or mode=="tower") and farming or false
+    if mode=="defense" then return farming or settings.defense==true end
+    return mode=="tower" and farming or false
 end
 
 function Targeting.allowed(enemy, settings, ignoreSelection)
@@ -129,6 +130,14 @@ end
 function Targeting.pick(best, candidate, target, settings, mode)
     if candidate.remaining<=0 then return best end
     if not best then return candidate end
+    if mode=="defense" and settings.defense and candidate.toCrystal and best.toCrystal then
+        local chest = candidate.character=="defense_gem_chest"
+        if chest ~= (best.character=="defense_gem_chest") then return chest and best or candidate end
+        -- Keep the engaged group unless another lane is meaningfully closer.
+        local a=candidate.toCrystal-(candidate.id==target and 24 or 0)
+        local b=best.toCrystal-(best.id==target and 24 or 0)
+        if a~=b then return a<b and candidate or best end
+    end
     if Targeting.gift(best,settings,mode)==Targeting.gift(candidate,settings,mode) then
         if best.id==target then return best end
         if candidate.id==target then return candidate end

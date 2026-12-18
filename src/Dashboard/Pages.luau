@@ -98,7 +98,14 @@ return {
 			toggle("pass", "Auto Champion Pass", true), toggle("freeRewards", "Auto Claim Free Rewards", true) } },
 	} },
 	{ name = "Gamemodes", sections = {
-		{ "Missions", 1, { toggle("missions", "Auto Missions"), toggle("missionReady", "Wait Until Strong Enough", true),
+		{ "Defense", 1, {
+            toggle("defense", "Auto Defense", false, "Queue solo or ready an existing Defense lobby. Protect the crystal independently of Auto Farm."),
+            toggle("defenseCards", "Auto Pick Upgrades", true),
+            select("defensePreferred", "Preferred Upgrade", "defenseOptions", false, "might"),
+            toggle("defenseWaves", "Start Next Wave", true),
+            toggle("defenseRetry", "Retry Defense", true),
+        } },
+        { "Missions", 1, { toggle("missions", "Auto Missions"), toggle("missionReady", "Wait Until Strong Enough", true),
 			toggle("skipScenes", "Skip Story Scenes", true) } },
 		{ "After a Run", 1, {
 			select("afterMission", "After A Mission", "afterRun", false, "world"),

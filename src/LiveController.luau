@@ -62,7 +62,7 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
         for _,plan in ipairs(plans) do
             local record=self.failures[plan.key or plan.label]
             local rank=table.find(values.priority,plan.activity) or 99
-            local allowed=plan.activity=="Champions" or rank<=(maximumRank or math.huge)
+            local allowed=plan.activity=="Defense" or plan.activity=="Champions" or rank<=(maximumRank or math.huge)
             if allowed and not (plan.key and self.completed[plan.key]) and not (record and (record.attempts>=3 or now<record.retryAt)) then selected=plan; break end
         end
         if not selected then

@@ -1,5 +1,17 @@
 # Nightfall Hub
 
+## 1.7.32
+
+Enable **Gamemodes > Defense > Auto Defense** in a run or the overworld. In the overworld it requests solo Defense when unlocked or readies your existing Defense lobby. It leaves other parties alone. Enable Settings > Auto Execute for teleport continuation. Only Defense preferences carry into the next Defense instance.
+
+Auto Defense runs without Auto Farm. It prioritizes enemies nearest the crystal, keeps the current fight within a 24-stud margin and attacks Gem Chests after threats. It ignores overworld filters and pauses regular retreat and quest actions in Defense. The status shows wave and crystal lives. The game keeps control of guard placements and reserves.
+
+- **Auto Pick Upgrades** takes your Preferred Upgrade when offered. Fallback order is Might, Frenzy, Finisher, Quickcast, Fortitude, Reinforcements.
+- **Start Next Wave** requests the next wave after unlock when no targetable packs or pending drafts remain. The game can still advance independently.
+- **Retry Defense** votes to retry after results. Co-op outcomes depend on party votes. Turn it off for manual voting.
+
+Local tests cover targeting, upgrade selection, wave gating, retry decisions and teleport settings. Live checks covered combat, wave advancement and upgrade selection.
+
 ## 1.7.31
 
 Under Quests > Quest Permissions, Do Quest Tasks defaults to collecting nearby quest items only. You can turn off collection or separately allow team changes.

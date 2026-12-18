@@ -47,6 +47,7 @@ function Runs.new(state,settings,emit)
         local v=settings.values
         local mode=F.peek(Globals.GamemodeId)
         local context=F.peek(Context)
+        if mode=="defense" and v.defense then return nil end
         if mode~="overworld" then
             if v.skipScenes and F.peek(Globals.SceneHold) then
                 return {activity="Missions",flag="skipScenes",label="Continue story scene",run=function() Network.StageScene_Continue:FireServer(); return true end}
@@ -89,6 +90,25 @@ function Runs.new(state,settings,emit)
             return nil
         end
         local lobby=F.peek(Lobby.CurrentLobby)
+        if v.defense then
+            if lobby then
+                if lobby.gamemodeId~="defense" then self.message="Waiting for existing lobby"; return end
+                local readyState=F.peek(Lobby.ReadyStatus)
+                if lobby.state~="selecting" or F.peek(Lobby.IsReady) or not readyState
+                    or readyState.why_not and readyState.why_not~="" then return end
+                return {activity="Defense",flag="defense",label="Ready for Defense",successDelay=5,run=function()
+                    if F.peek(Lobby.CurrentLobby)~=lobby or F.peek(Lobby.IsReady) then return false,"Lobby changed" end
+                    Lobby.ToggleReady()
+                    return true
+                end}
+            end
+            if not Party.chooseDefense(F.peek(Data.ClearedBosses)) then self.message="Defense locked"; return end
+            return {activity="Defense",flag="defense",label="Start solo Defense",successDelay=10,run=function()
+                if F.peek(Lobby.CurrentLobby) then return false,"Lobby changed" end
+                Network.Lobby_SetChosenDefense:FireServer(nil)
+                return true
+            end}
+        end
         if lobby and (v.missions or v.raids) then
             if v.leaveJoined and #lobby.memberUserIds>1 then
                 return {activity="Missions",flag="leaveJoined",label="Leave joined lobby",run=function() Lobby.Leave(); return true end}

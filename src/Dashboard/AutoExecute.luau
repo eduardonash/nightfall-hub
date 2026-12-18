@@ -4,7 +4,7 @@ function AutoExecute.new(universe, queue, loader)
     local self = { available = type(queue) == "function", queued = false }
     self.enabled = self.available
     -- Wait for departure so unloading the Hub can cancel automatic travel.
-    function self:depart()
+    function self:depart(resume)
         if not self.available or not self.enabled or self.queued then return end
         self.queued = true
         local source = string.format([[
@@ -20,7 +20,7 @@ local ok, err = pcall(function()
 end)
 env.NightfallHubStarting = nil
 if not ok then warn("Nightfall Hub failed to reopen: " .. tostring(err)) end
-]], universe, loader)
+]], universe, loader .. (resume or ""))
         local ok, result = pcall(queue, source)
         if not ok or result == false then
             self.queued = false
