@@ -1,5 +1,13 @@
 # Nightfall Hub
 
+## 1.7.30
+
+Auto Farm considers every live group in the current area, including groups over 1,000 studs away. Enemy selections match living members of mixed packs. When no eligible group is visible in Desert Race, the Hub checks loaded spawn markers at most once every 1.6 seconds. It respects type selections, level limits and Bigger Groups First, and skips recently visited spots for 20 seconds. The Hub confirms live enemies before attacking. Zone Queue, gift travel and boss-only farming bypass this search.
+
+The game now collects overworld drops directly. The Hub only runs its drop magnet in instances. Tower combat also uses instance targeting.
+
+Live verification covered Desert Race travel and resumed combat in Eastern Bend and Red Wash. A separate selection check used markers beyond 1,000 studs. Run tests/desert.luau for distance, cooldown, selection and level filters.
+
 ## 1.7.29
 
 The item shop and auto-buy skip mount offers such as the Candy Cane Merchant snowboard. This prevents a missing item ID from stopping startup.

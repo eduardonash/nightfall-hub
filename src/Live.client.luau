@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.29", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.30", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -130,6 +130,7 @@ local function enemies()
             local health,level,remaining=0,0,0
             local special, ranged, santa = false, false, false
             local gift = false
+            local selectedMember
             for _,activeMember in ipairs(summary.members) do
                 local memberHealth = world:get(activeMember, components.CurrentHealth)
                 if sizeFirst and activeMember~=member and (not world:has(activeMember,components.Targetable)
@@ -140,6 +141,10 @@ local function enemies()
                 level=math.max(level,world:get(activeMember,components.CharacterLevel) or 0)
                 local memberCharacter=world:get(activeMember,components.Character)
                 if memberCharacter and (memberHealth == nil or memberHealth > 0) then
+                    if not inInstance and not selectedMember and #settings.values.targets > 0
+                        and table.find(settings.values.targets, enemySelections[memberCharacter] or memberCharacter) then
+                        selectedMember = memberCharacter
+                    end
                     if (memberCharacter == giftId or memberCharacter == "christmas_gift") and world:has(activeMember,components.Targetable)
                         and not world:has(activeMember,components.Sealed) and not world:has(activeMember,components.OtherWorld) then
                         gift = true
@@ -154,7 +159,7 @@ local function enemies()
             table.insert(result, {
                 id = id, position = summary.centroid,
                 character = tostring(character or id),
-                selectionId = enemySelections[tostring(character or id)],
+                selectionId = selectedMember and (enemySelections[selectedMember] or selectedMember) or enemySelections[tostring(character or id)],
                 label = world:get(member, components.DisplayName) or tostring(character or id),
                 boss=world:has(member,components.BossFight) or world:has(member,components.OverworldBoss),
                 special=special,
@@ -626,6 +631,28 @@ local function castAbilities(now)
         end
     end
 end
+local visitedSpawns = setmetatable({}, {__mode = "k"})
+local nextSearch = 0
+local function searchWorld(now, area, root, character, values)
+    if not area or area == Overworld.CITY_ID or now < nextSearch then return end
+    nextSearch = now + 1.6
+    local config = Overworld.getWorld(area)
+    if not config or not config.enemyDrawDistance or not config.packs or not config.levels then return end
+    local maps = workspace:FindFirstChild("Maps")
+    local map = maps and maps:FindFirstChild(area)
+    local folder = map and map:FindFirstChild("Enemies")
+    if not folder then return end
+    local marker = Targeting.nextSpawn(folder:QueryDescendants("BasePart[$PackVariant]"), config,
+        root.Position, values, enemySelections, visitedSpawns, now)
+    if not marker then return end
+    state.lastSearch = {area = area, region = marker.Parent.Name, distance = math.floor((marker.Position-root.Position).Magnitude), at = now}
+    state.overlayActivity = "Searching " .. marker.Parent.Name
+    status:SetText(state.overlayActivity)
+    character:PivotTo(CFrame.new(marker.Position + Vector3.new(0, 4, 0)))
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    return true
+end
 local function tick(now)
     if syncing then return end
     state.enemiesLeft = 0
@@ -635,7 +662,8 @@ local function tick(now)
     zones:show(worldId)
     local useZones = mode == "overworld" and state.running and settings.values.zoneQueue and not giftWorld
     if not useZones then zones:highlight(nil) end
-    controllers:collectDrops()
+    -- World drops are collected by the game at any distance.
+    if mode ~= "overworld" then controllers:collectDrops() end
     webhookStatus:SetText(webhook.message)
     if fusion.peek(transition.Active) then status:SetText("Waiting for instance transition"); return end
     castAbilities(now)
@@ -733,17 +761,21 @@ local function tick(now)
         enemy.questTarget = questTargets[enemy.character] or questTargets["*"] or false
         if useZones or Targeting.gift(enemy,values,mode) or (instanceCombat or state.running) and Targeting.allowed(enemy,values,instanceCombat) then
             enemy.distance = (enemy.position - root.Position).Magnitude
-            if useZones or Targeting.gift(enemy,values,mode) or enemy.distance < 1000 then
-                best=Targeting.pick(best,enemy,target,values,mode)
-                state.enemiesLeft += enemy.remaining
-            end
+            best=Targeting.pick(best,enemy,target,values,mode)
+            state.enemiesLeft += enemy.remaining
         end
     end
     local enemy=best
     if not enemy and giftMode and not state.running then
         state.active=nil; target=nil; status:SetText("Waiting for a Christmas gift in this world"); return
     end
-    if not enemy then state.active = nil; target = nil; status:SetText("No eligible enemies within 1000 studs. Check enemy category, selected types and level cap."); return end
+    if not enemy then
+        state.active, target = nil, nil
+        if state.running and worldId and not useZones and not giftWorld and not rewards.busy
+            and searchWorld(now, worldId, root, character, values) then return end
+        status:SetText("Waiting for eligible enemies. Check category, selected types and level cap.")
+        return
+    end
     if enemy.id ~= target then target, targetSince, teamWaitUntil = enemy.id, now, nil end
     if now - targetSince > 90 then
         target = nil; network.RetreatUnits:FireServer(); cooldown = now + 5

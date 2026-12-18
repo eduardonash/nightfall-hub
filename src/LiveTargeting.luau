@@ -78,7 +78,7 @@ end
 function Targeting.instanceCombat(mode,settings,farming)
     if mode=="raid" then return farming or settings.raids end
     if mode=="stage" then return farming or settings.missions or settings.boss end
-    return mode=="defense" and farming or false
+    return (mode=="defense" or mode=="tower") and farming or false
 end
 
 function Targeting.allowed(enemy, settings, ignoreSelection)
@@ -134,6 +134,39 @@ function Targeting.pick(best, candidate, target, settings, mode)
         if candidate.id==target then return candidate end
     end
     if Targeting.less(candidate,best,settings,mode) then return candidate end
+    return best
+end
+
+-- Spawn metadata is a travel hint only. Combat always requires a live pack.
+function Targeting.nextSpawn(markers, config, origin, settings, aliases, visited, now)
+    if settings.enemyCategory == "special" then return end
+    local best, bestSize, bestDistance
+    for _, marker in ipairs(markers) do
+        local tier = marker.Name
+        local variants = config.packs[tier]
+        local variant = variants and variants[marker:GetAttribute("PackVariant")]
+        local ids = variant and variant.characterIds
+        local level = config.levels[tier]
+        if not ids or #ids == 0 or (visited[marker] or 0) > now then continue end
+        if settings.maxLevel > 0 and (not level or level > settings.maxLevel) then continue end
+        local distance = (marker.Position - origin).Magnitude
+        if distance < config.enemyDrawDistance * 0.75 then
+            visited[marker] = now + 20
+            continue
+        end
+        if #settings.targets > 0 then
+            local matches = false
+            for _, id in ipairs(ids) do
+                if table.find(settings.targets, aliases[id] or id) then matches = true break end
+            end
+            if not matches then continue end
+        end
+        local size = settings.biggerGroupsFirst and #ids or 0
+        if not best or size > bestSize or size == bestSize and distance < bestDistance then
+            best, bestSize, bestDistance = marker, size, distance
+        end
+    end
+    if best then visited[best] = now + 20 end
     return best
 end
 
