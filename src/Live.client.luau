@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.32", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.33", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -810,12 +810,14 @@ local function tick(now)
     state.overlayActivity = activity .. " · " .. enemy.label
     status:SetText(activity .. " · " .. enemy.label .. " · " .. math.floor(enemy.distance) .. " studs")
     if enemy.distance > 12 then
+        local checkAt = defending and Defense.settle(enemy.distance,targetSince,now,lastOrder)
         local destination = enemy.position + Vector3.new(0, 3, 8)
         character:PivotTo(CFrame.lookAt(destination, enemy.position))
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         enemy.distance = (enemy.position - root.Position).Magnitude
         if waitForTeam then teamWaitUntil = teamWaitUntil or now + 6 end
+        if checkAt then nextTick=checkAt; return end
     end
     local engaged = focus.resolve()
     if enemy.distance <= range and not (engaged and engaged.packSet[enemy.id]) and now - lastOrder >= 1 then

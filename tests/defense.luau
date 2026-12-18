@@ -35,3 +35,8 @@ v.defense=false
 assert(D.resume(v)=="")
 assert(not D.action(v,5,nil,100,101))
 assert(not T.instanceCombat("defense",v,false))
+assert(D.settle(41,10,10,8)==10.15)
+assert(D.settle(200,10,10,9.3)==10.3)
+assert(D.settle(200,10,10,9.9)==10.4)
+assert(not D.settle(40,10,10,8))
+assert(not D.settle(200,10,10.16,8))

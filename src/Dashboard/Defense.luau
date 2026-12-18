@@ -26,6 +26,14 @@ function Defense.action(v, wave, offer, available, now, outcome, occupied)
     if not occupied and v.defenseWaves and wave and wave>0 and available and available>0 and now>=available then return "wave" end
 end
 
+-- Let the server receive a long move before ordering a newly selected pack.
+-- Re-evaluate on the normal combat path so stale targets never get delayed orders.
+function Defense.settle(distance, selectedAt, now, lastOrder)
+    if distance > 40 and selectedAt == now then
+        return math.min(now + 0.4, math.max(now + 0.15, lastOrder + 1))
+    end
+end
+
 function Defense.crystal(map)
     local lanes=map and map:FindFirstChild("Lanes")
     local bridge=lanes and lanes:FindFirstChild("Bridge")

@@ -1,5 +1,11 @@
 # Nightfall Hub
 
+## 1.7.33
+
+Auto Defense waits at least 0.15 seconds after teleporting more than 40 studs to a new group, then checks the live target again. The one-second minimum between attack orders still applies. Other modes are unchanged.
+
+In a solo run, the Hub voted to retry two seconds after wave 25 defeat. Wave 1 started at 20/20 lives about 12 seconds after defeat and combat resumed automatically. In separate live samples, focus registered within half a second on 11 of 19 long moves versus 0 of 10 before. This measures client focus, not damage or guaranteed hit rates.
+
 ## 1.7.32
 
 Enable **Gamemodes > Defense > Auto Defense** in a run or the overworld. In the overworld it requests solo Defense when unlocked or readies your existing Defense lobby. It leaves other parties alone. Enable Settings > Auto Execute for teleport continuation. Only Defense preferences carry into the next Defense instance.
