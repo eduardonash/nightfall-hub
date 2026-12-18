@@ -62,6 +62,7 @@ function Webhook.new(state,settings)
         table.clear(self.queue)
         self.message = address and "Webhook ready" or "Enter a valid Discord webhook URL"
     end
+    local recent,cursor={},1
     function self:enqueue(kind,data,key,manual)
         local v=settings.values
         if not manual and (not v.webhook or kind=="run" and not v.runResults or kind=="summon" and not v.rareSummons or kind=="stats" and not v.statsWebhook) then return end
@@ -71,6 +72,10 @@ function Webhook.new(state,settings)
         local ok, embed = pcall(Format.embed, kind, data, info)
         if not ok then self.message = "Could not format webhook report"; return end
         if not embed then return end
+        -- Event IDs increase throughout the session. Keep only recent duplicates.
+        if recent[cursor] then self.seen[recent[cursor]]=nil end
+        recent[cursor]=key
+        cursor=cursor%128+1
         self.seen[key]=true
         table.insert(self.queue,{kind=kind,embed=embed,attempts=0,manual=manual})
         self.message="Webhook queued"

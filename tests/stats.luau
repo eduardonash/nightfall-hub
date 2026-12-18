@@ -17,3 +17,20 @@ assert(spent.balance == 500 and spent.earned == 0 and spent.perHour == 0)
 tracker:sample({gold = 530})
 assert(tracker:snapshot({"gold"}, 2500).resources[1].perHour == 180)
 print("Session stats checks passed for spending, replenishment, zero balances and reset")
+
+local model=Model.new({gems=0},0)
+local ids={"gold","gems"}
+local display={resources={}}
+local balances={gems=0}
+local original=model.current
+local first=model:snapshot(ids,0,display).resources[2]
+for i=1,86400 do
+    balances.gems=i
+    model:sample(balances)
+    local row=model:snapshot(ids,i,display).resources[2]
+    assert(row==first and row.earned==i and model.current==original)
+end
+local report=model:snapshot(ids,86400)
+model:snapshot({"gold"},86401,display)
+assert(#display.resources==1 and report.resources[2].earned==86400)
+print("86400 Hub samples reused buffers and kept reports independent")

@@ -105,9 +105,11 @@ function Stats.new(state, settings, Model, webhook)
         if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
     end))
     table.insert(connections, Input.WindowFocusReleased:Connect(function() drag = false end))
-    function self:snapshot(now)
+    local display={elapsedSeconds=0,resources={}}
+    local selected={}
+    function self:snapshot(now, forDisplay)
         if not self.model then return { elapsedSeconds = 0, resources = {} } end
-        local result = self.model:snapshot(settings.values.statsResources, now)
+        local result = self.model:snapshot(settings.values.statsResources, now, forDisplay and display or nil)
         for _, resource in ipairs(result.resources) do resource.name = Items.get(resource.id).displayName end
         return result
     end
@@ -120,15 +122,16 @@ function Stats.new(state, settings, Model, webhook)
         webhook:enqueue("stats", self:snapshot(os.clock()), "stats/" .. self.reportSequence, manual)
     end
     function self:tick(now)
-        gui.Enabled = settings.values.showTracker and not settings.values.blackScreen
+        local visible=settings.values.showTracker and not settings.values.blackScreen
+        if gui.Enabled~=visible then gui.Enabled=visible end
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)
         if not balances then return end
         if not self.model then self.model = Model.new(balances, now) else self.model:sample(balances) end
         if gui.Enabled then
-            local snapshot = self:snapshot(now)
-            local selected = {}
+            local snapshot = self:snapshot(now,true)
+            table.clear(selected)
             for index, resource in ipairs(snapshot.resources) do
                 selected[resource.id] = true
                 local row = rows[resource.id]
@@ -169,16 +172,21 @@ function Stats.new(state, settings, Model, webhook)
             end
             for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
             local count = #snapshot.resources
-            empty.Visible = count == 0
-            scroll.Visible = count > 0
-            grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
-            local visibleRows = math.min(math.ceil(count / 2), 2)
-            local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
-            scroll.Size = UDim2.new(1, -24, 0, height)
-            panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
+            local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+            if count~=self.layoutCount or viewport~=self.viewport then
+                self.viewport=viewport
+                self.layoutCount=count
+                empty.Visible = count == 0
+                scroll.Visible = count > 0
+                grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
+                local visibleRows = math.min(math.ceil(count / 2), 2)
+                local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
+                scroll.Size = UDim2.new(1, -24, 0, height)
+                panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
+                self:setPosition(self:position())
+            end
             local elapsed = math.floor(snapshot.elapsedSeconds)
             timer.Text = string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
-            self:setPosition(self:position())
         end
         if settings.values.statsWebhook and settings.values.webhook then
             if now - self.lastReport >= settings.values.statsInterval then self:send(false); self.lastReport = now end

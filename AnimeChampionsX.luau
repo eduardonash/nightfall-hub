@@ -5831,6 +5831,7 @@ function Webhook.new(state,settings)
         table.clear(self.queue)
         self.message = address and "Webhook ready" or "Enter a valid Discord webhook URL"
     end
+    local recent,cursor={},1
     function self:enqueue(kind,data,key,manual)
         local v=settings.values
         if not manual and (not v.webhook or kind=="run" and not v.runResults or kind=="summon" and not v.rareSummons or kind=="stats" and not v.statsWebhook) then return end
@@ -5840,6 +5841,10 @@ function Webhook.new(state,settings)
         local ok, embed = pcall(Format.embed, kind, data, info)
         if not ok then self.message = "Could not format webhook report"; return end
         if not embed then return end
+        -- Event IDs increase throughout the session. Keep only recent duplicates.
+        if recent[cursor] then self.seen[recent[cursor]]=nil end
+        recent[cursor]=key
+        cursor=cursor%128+1
         self.seen[key]=true
         table.insert(self.queue,{kind=kind,embed=embed,attempts=0,manual=manual})
         self.message="Webhook queued"
@@ -6320,9 +6325,11 @@ function Stats.new(state, settings, Model, webhook)
         if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
     end))
     table.insert(connections, Input.WindowFocusReleased:Connect(function() drag = false end))
-    function self:snapshot(now)
+    local display={elapsedSeconds=0,resources={}}
+    local selected={}
+    function self:snapshot(now, forDisplay)
         if not self.model then return { elapsedSeconds = 0, resources = {} } end
-        local result = self.model:snapshot(settings.values.statsResources, now)
+        local result = self.model:snapshot(settings.values.statsResources, now, forDisplay and display or nil)
         for _, resource in ipairs(result.resources) do resource.name = Items.get(resource.id).displayName end
         return result
     end
@@ -6335,15 +6342,16 @@ function Stats.new(state, settings, Model, webhook)
         webhook:enqueue("stats", self:snapshot(os.clock()), "stats/" .. self.reportSequence, manual)
     end
     function self:tick(now)
-        gui.Enabled = settings.values.showTracker and not settings.values.blackScreen
+        local visible=settings.values.showTracker and not settings.values.blackScreen
+        if gui.Enabled~=visible then gui.Enabled=visible end
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)
         if not balances then return end
         if not self.model then self.model = Model.new(balances, now) else self.model:sample(balances) end
         if gui.Enabled then
-            local snapshot = self:snapshot(now)
-            local selected = {}
+            local snapshot = self:snapshot(now,true)
+            table.clear(selected)
             for index, resource in ipairs(snapshot.resources) do
                 selected[resource.id] = true
                 local row = rows[resource.id]
@@ -6384,16 +6392,21 @@ function Stats.new(state, settings, Model, webhook)
             end
             for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
             local count = #snapshot.resources
-            empty.Visible = count == 0
-            scroll.Visible = count > 0
-            grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
-            local visibleRows = math.min(math.ceil(count / 2), 2)
-            local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
-            scroll.Size = UDim2.new(1, -24, 0, height)
-            panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
+            local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+            if count~=self.layoutCount or viewport~=self.viewport then
+                self.viewport=viewport
+                self.layoutCount=count
+                empty.Visible = count == 0
+                scroll.Visible = count > 0
+                grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
+                local visibleRows = math.min(math.ceil(count / 2), 2)
+                local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
+                scroll.Size = UDim2.new(1, -24, 0, height)
+                panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
+                self:setPosition(self:position())
+            end
             local elapsed = math.floor(snapshot.elapsedSeconds)
             timer.Text = string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
-            self:setPosition(self:position())
         end
         if settings.values.statsWebhook and settings.values.webhook then
             if now - self.lastReport >= settings.values.statsInterval then self:send(false); self.lastReport = now end
@@ -6416,11 +6429,14 @@ function Model.new(balances, now)
     local self = { baseline = table.clone(balances), current = table.clone(balances), earned = {}, startedAt = now }
 
     function self:sample(values)
+        for id in pairs(self.current) do
+            if values[id]==nil then self.current[id]=nil end
+        end
         for id, balance in pairs(values) do
             local increase = balance - (self.current[id] or 0)
             if increase > 0 then self.earned[id] = (self.earned[id] or 0) + increase end
+            self.current[id]=balance
         end
-        self.current = table.clone(values)
     end
 
     function self:reset(now)
@@ -6429,16 +6445,23 @@ function Model.new(balances, now)
         self.startedAt = now
     end
 
-    function self:snapshot(ids, now)
+    function self:snapshot(ids, now, buffer)
         local elapsed = math.max(0, now - self.startedAt)
-        local rows = {}
-        for _, id in ipairs(ids) do
+        -- Only display callers supply a buffer. Reports keep independent snapshots.
+        local result = buffer or {resources={}}
+        local rows = result.resources
+        for index, id in ipairs(ids) do
             local balance = self.current[id] or 0
             local net = balance - (self.baseline[id] or 0)
             local earned = self.earned[id] or 0
-            table.insert(rows, { id = id, balance = balance, net = net, earned = earned, perHour = elapsed > 0 and earned * 3600 / elapsed or 0 })
+            local row=rows[index] or {}
+            row.id,row.balance,row.net,row.earned=id,balance,net,earned
+            row.perHour=elapsed>0 and earned*3600/elapsed or 0
+            rows[index]=row
         end
-        return { elapsedSeconds = elapsed, resources = rows }
+        for index=#rows,#ids+1,-1 do rows[index]=nil end
+        result.elapsedSeconds=elapsed
+        return result
     end
 
     return self
@@ -6940,7 +6963,7 @@ function Overlay.new(player, toggle, resolveReward)
     list.SortOrder = Enum.SortOrder.LayoutOrder
     list.Padding = UDim.new(0, 6)
     list.Parent = scroll
-    local rewardRows = {}
+    local rewardRows, selected = {}, {}
     local rewardColors = { gold=colors.gold, gems=colors.cyan, raid_medal=colors.purple }
     local function addReward(key, order)
         local color = rewardColors[key] or colors.green
@@ -7041,7 +7064,7 @@ function Overlay.new(player, toggle, resolveReward)
             set(progress, "Text", "Enemies left: " .. tostring(enemiesLeft or 0))
             local elapsed = math.floor(snapshot.elapsedSeconds)
             set(runtime, "Text", string.format("Session %02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60))
-            local selected = {}
+            table.clear(selected)
             for index, resource in ipairs(snapshot.resources) do
                 local key = resource.id
                 selected[key] = true
@@ -7224,7 +7247,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.26", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.27", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -7958,7 +7981,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
         if overlay:isVisible() and now >= nextOverlay then
             local activity = state.enemiesLeft > 0 and state.overlayActivity
                 or (state.running and "Waiting for enemies" or "Auto Farm idle")
-            overlay:update(activity, state.enemiesLeft, tracker:snapshot(now))
+            overlay:update(activity, state.enemiesLeft, tracker:snapshot(now,true))
             nextOverlay = now + 1
         end
         webhook:tick(now)

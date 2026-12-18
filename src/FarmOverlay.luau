@@ -89,7 +89,7 @@ function Overlay.new(player, toggle, resolveReward)
     list.SortOrder = Enum.SortOrder.LayoutOrder
     list.Padding = UDim.new(0, 6)
     list.Parent = scroll
-    local rewardRows = {}
+    local rewardRows, selected = {}, {}
     local rewardColors = { gold=colors.gold, gems=colors.cyan, raid_medal=colors.purple }
     local function addReward(key, order)
         local color = rewardColors[key] or colors.green
@@ -190,7 +190,7 @@ function Overlay.new(player, toggle, resolveReward)
             set(progress, "Text", "Enemies left: " .. tostring(enemiesLeft or 0))
             local elapsed = math.floor(snapshot.elapsedSeconds)
             set(runtime, "Text", string.format("Session %02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60))
-            local selected = {}
+            table.clear(selected)
             for index, resource in ipairs(snapshot.resources) do
                 local key = resource.id
                 selected[key] = true

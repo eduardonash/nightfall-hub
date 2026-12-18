@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.26", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.27", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -800,7 +800,7 @@ heartbeat = RunService.Heartbeat:Connect(function()
         if overlay:isVisible() and now >= nextOverlay then
             local activity = state.enemiesLeft > 0 and state.overlayActivity
                 or (state.running and "Waiting for enemies" or "Auto Farm idle")
-            overlay:update(activity, state.enemiesLeft, tracker:snapshot(now))
+            overlay:update(activity, state.enemiesLeft, tracker:snapshot(now,true))
             nextOverlay = now + 1
         end
         webhook:tick(now)

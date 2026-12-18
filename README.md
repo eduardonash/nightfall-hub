@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.27 · December 17, 2026
+
+The farming overlay and tracker reuse inventory and display buffers. The tracker recalculates layout when the resource count or screen size changes. Webhook duplicate tracking keeps the latest 128 IDs. Display refresh frequency and independent report snapshots are unchanged. Local simulations cover 86,400 samples. Long-session Roblox memory use still needs live measurement.
+
 ## 1.7.26 · December 15, 2026
 
 Mobile Safe Mode has been removed. Boost FPS applies the same visual changes on touch devices and desktop, including materials, mesh detail and graphics quality where supported. Touch devices process smaller batches per frame. Existing profiles ignore the retired setting.
