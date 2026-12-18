@@ -38,6 +38,16 @@ return AutoExecute
 end
 bundled.loader = [==[loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
 ]==]
+bundled.BannerLabel = function()
+return function(id, banner, getWorld)
+    if not banner then return nil end
+    local name = banner.displayName or tostring(id)
+    if banner.world == nil then return name end
+    local world = getWorld(banner.world)
+    return name .. " · " .. (world and world.displayName or tostring(banner.world))
+end
+
+end
 bundled.VibeUI = function()
 local gethui = function() return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui") end
 local setthreadidentity, getthreadidentity = nil, nil
@@ -5101,6 +5111,7 @@ local BannerService = require(R.Client.services.ClientBannerService)
 local Purchase = require(R.Client.services.ClientPurchaseService)
 local Vip = require(R.Shared.VipPass)
 local Globals=require(R.Client.services.ClientUIService.UIGlobals)
+local bannerLabel = bundled.BannerLabel()
 local Game = {}
 Game.shopQuantityLimit = Merchants.maxQuantity
 local traitRarityOrder = {common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5, mythic = 6, cosmic = 7, secret = 8}
@@ -5113,7 +5124,10 @@ function Game.pullCapacity(id)
     local extra=Game.extraPulls()
     if Banners[id] then return BannerRules.maxPulls(Banners[id],extra),extra end
     local maximum=1
-    for _,bannerId in ipairs(BannerRules.orderedIds())do maximum=math.max(maximum,BannerRules.maxPulls(Banners[bannerId],extra))end
+    for _,bannerId in ipairs(BannerRules.orderedIds())do
+        local banner = Banners[bannerId]
+        if banner then maximum = math.max(maximum, BannerRules.maxPulls(banner, extra)) end
+    end
     return maximum,extra
 end
 local function bannerContext()
@@ -5126,7 +5140,10 @@ function Game.catalogs(preferences)
     local cleared = Game.read("ClearedBosses")
     for _, id in ipairs(BannerRules.orderedIds()) do
         local d = Banners[id]
-        add(result.banners,id, d.displayName .. " · " .. Overworld.getWorld(d.world).displayName .. (BannerRules.isUnlocked(id,bannerContext()) and "" or " (locked)"))
+        local label = bannerLabel(id, d, Overworld.getWorld)
+        if label then
+            add(result.banners, id, label .. (BannerRules.isUnlocked(id, bannerContext()) and "" or " (locked)"))
+        end
     end
     add(result.boosters,"none","None")
     for _, id in ipairs(Items.ids()) do
@@ -5326,7 +5343,7 @@ function Game.new(state,settings)
         end
         if v.unlockBanners then
             for _, id in ipairs(BannerRules.orderedIds()) do
-                if Banners[id].world==Game.world() and BannerRules.canUnlock(id,bannerContext()) then
+                if Banners[id] and Banners[id].world and Banners[id].world==Game.world() and BannerRules.canUnlock(id,bannerContext()) then
                     submit("Unlock banner",function() return Network.UnlockBanner:InvokeServer(id) end); return
                 end
             end
@@ -7247,7 +7264,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.27", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.28", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)

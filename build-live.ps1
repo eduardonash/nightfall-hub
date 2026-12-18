@@ -7,7 +7,7 @@ $liveParts.Add('bundled.AutoExecute = function()')
 $liveParts.Add([IO.File]::ReadAllText((Join-Path $liveRoot 'src/Dashboard/AutoExecute.luau')))
 $liveParts.Add('end')
 $liveParts.Add('bundled.loader = [==[' + [IO.File]::ReadAllText((Join-Path $liveRoot 'loader.luau')) + ']==]')
-foreach ($moduleName in @('VibeUI', 'Pages', 'Settings', 'OrderList', 'LiveRewards', 'LiveGame', 'LiveProgression', 'LiveLoot', 'LiveRuns', 'LiveWebhook', 'LiveController', 'LiveGuard', 'LiveTargeting', 'LiveStats', 'LiveStatsModel', 'LiveLineup', 'LiveZones', 'Performance', 'Rendering', 'FarmOverlay', 'WebhookFormat')) {
+foreach ($moduleName in @('BannerLabel', 'VibeUI', 'Pages', 'Settings', 'OrderList', 'LiveRewards', 'LiveGame', 'LiveProgression', 'LiveLoot', 'LiveRuns', 'LiveWebhook', 'LiveController', 'LiveGuard', 'LiveTargeting', 'LiveStats', 'LiveStatsModel', 'LiveLineup', 'LiveZones', 'Performance', 'Rendering', 'FarmOverlay', 'WebhookFormat')) {
     $modulePath = Join-Path $liveRoot "src/Dashboard/$moduleName.luau"
     if ($moduleName -eq 'LiveRewards') { $modulePath = Join-Path $liveRoot 'src/LiveRewards.luau' }
     if ($moduleName -eq 'LiveGame') { $modulePath = Join-Path $liveRoot 'src/LiveGame.luau' }

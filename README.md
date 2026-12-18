@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.28
+
+Hub startup skips missing banner definitions and keeps banners visible when their world is unavailable. The label uses the world ID when available.
+
 ## 1.7.27 · December 17, 2026
 
 The farming overlay and tracker reuse inventory and display buffers. The tracker recalculates layout when the resource count or screen size changes. Webhook duplicate tracking keeps the latest 128 IDs. Display refresh frequency and independent report snapshots are unchanged. Local simulations cover 86,400 samples. Long-session Roblox memory use still needs live measurement.
