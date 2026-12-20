@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.33", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.34", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -523,6 +523,7 @@ end
 local unloadUI = ui.Unload
 function state.unload()
     if state.destroyed then return end
+    if state.reconnect then state.reconnect:close() end
     if state.teleportConnection then state.teleportConnection:Disconnect() end
     stop()
     state.destroyed = true
@@ -838,6 +839,7 @@ syncing = false
 heartbeat = RunService.Heartbeat:Connect(function()
     local now = os.clock()
     if state.destroyed then return end
+    if state.reconnect and state.reconnect.due then return end
     guard:update(now)
     local mainTick = now >= nextTick
     if mainTick then
@@ -968,13 +970,55 @@ do
             startup.enabled = value
         end,
     })
+    local cfg={AutoReconnect=startup.available,ReconnectDelay=10,MaxReconnectAttempts=5}
+    local enabled=section:Toggle({
+        Name="Auto Reconnect",Flag="__HubReconnect",Default=cfg.AutoReconnect,
+        Tooltip="Rejoin on connection loss or timeout. Requires Auto Execute.",
+        Callback=function(value) cfg.AutoReconnect=value end,
+    })
+    local delayControl=section:Slider({Name="Reconnect delay (seconds)",Flag="__HubReconnectDelay",
+        Min=1,Max=120,Decimals=1,Default=10,Callback=function(value) cfg.ReconnectDelay=value end})
+    local attempts=section:Slider({Name="Max reconnect attempts",Flag="__HubReconnectTries",
+        Min=1,Max=10,Decimals=1,Default=5,Callback=function(value) cfg.MaxReconnectAttempts=value end})
+    function state.resumeConnection(raw)
+        local saved=HttpService:JSONDecode(raw)
+        enabled:Set(saved.config.AutoReconnect)
+        delayControl:Set(saved.config.ReconnectDelay)
+        attempts:Set(saved.config.MaxReconnectAttempts)
+        if not saved.values then return end
+        settings:restore(saved.values,catalogs,cardIds())
+        for _,id in ipairs(transactionFlags) do settings.values[id]=false end
+        settings.values.farm=false
+        sync()
+        if saved.defense then state.setOption("defense",true)
+        elseif saved.farm then state.start() end
+        notify("Reconnected to Anime Champions X.")
+    end
+    local function depart(rejoining)
+        if state.destroyed or not startup.enabled then return false end
+        local saved={config=cfg}
+        if rejoining then
+            saved.values=table.clone(settings.values)
+            saved.values.webhookAddress=nil
+            saved.farm=state.running
+            saved.defense=settings.values.defense
+        end
+        local resume=string.format([[
+local reopened=getgenv().AnimeChampionsDashboard
+if reopened and reopened.resumeConnection then reopened.resumeConnection(%q) end
+]],HttpService:JSONEncode(saved))
+        if not rejoining then resume..=Defense.resume(settings.values) end
+        local message=startup:depart(resume)
+        if message then notify(message) end
+        return startup.queued
+    end
     if startup.available then
+        state.reconnect=bundled.Reconnect().watch(cfg,player,function() return depart(true) end,function() return startup.enabled end)
         state.teleportConnection = player.OnTeleport:Connect(function(phase)
             if state.destroyed then return end
             if phase == Enum.TeleportState.Failed then startup.queued = false end
             if phase == Enum.TeleportState.Started or phase == Enum.TeleportState.InProgress then
-                local message = startup:depart(Defense.resume(settings.values))
-                if message then notify(message) end
+                depart(false)
             end
         end)
     end

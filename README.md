@@ -1,5 +1,13 @@
 # Nightfall Hub
 
+## 1.7.34 · Auto Reconnect
+
+Auto Reconnect defaults on for connection timeout (266) and connection loss (277). It waits 10 seconds before rejoining the Anime Champions X overworld and allows up to five attempts per disconnected client. An in-progress teleport gets up to 45 seconds before another attempt. Kicks, duplicate logins, and ordinary teleport failures do not start a reconnect cycle.
+
+Recovery depends on the client and executor continuing to run, exposing the disconnect code or the standard English error prompt, and accepting a queued teleport. It cannot restart a closed or crashed client. Rejoining may put you in a different server. The interrupted instance is not restored.
+
+Use **Settings → Startup → Auto Reconnect** with **Auto Execute** enabled. Set the delay to 1–120 seconds and the attempt limit to 1–10. The Hub shows a notification after rejoining and restores Auto Defense or Auto Farm if active. Spending, summons, and other transaction toggles stay off. The webhook address is excluded from reconnect data. Ordinary teleports keep their existing activity rules.
+
 ## 1.7.33
 
 Auto Defense waits at least 0.15 seconds after teleporting more than 40 studs to a new group, then checks the live target again. The one-second minimum between attack orders still applies. Other modes are unchanged.
@@ -66,7 +74,7 @@ Attack orders now have a one-second minimum interval, down from two seconds. Tel
 
 **Settings → Startup → Auto Execute** defaults on each time the Hub opens with teleport queue support. It runs the existing GitHub loader after a teleport within Anime Champions X, including raid transitions. It skips other games and active Runner sessions. Turning it off or unloading the Hub before departure stops the next automatic launch.
 
-Fresh Roblox launches still require the initial loader. Auto Execute does not install anything in the executor startup folder. Saved profiles cannot override this switch. Farming and spending remain off on startup.
+Fresh Roblox launches still require the initial loader. Auto Execute does not install anything in the executor startup folder. Saved profiles cannot override this switch. Farming and spending remain off on a fresh launch.
 
 ## 1.7.21 · December 12, 2026
 

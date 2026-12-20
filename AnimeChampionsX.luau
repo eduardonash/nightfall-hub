@@ -38,6 +38,127 @@ return AutoExecute
 end
 bundled.loader = [==[loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()
 ]==]
+bundled.Reconnect = function()
+local Reconnect = {}
+local OVERWORLD = 78266264678775
+
+function Reconnect.validate(c)
+    assert(type(c.AutoReconnect)=="boolean", "AutoReconnect must be a boolean")
+    for key,limit in pairs({ReconnectDelay=120, MaxReconnectAttempts=10}) do
+        local n=c[key]
+        assert(type(n)=="number" and n%1==0 and n>=1 and n<=limit, key.." must be an integer from 1 to "..limit)
+    end
+end
+
+function Reconnect.allowed(code)
+    return code==266 or code==277
+end
+
+-- Never use generic kick text, chat, or the player's own UI as a disconnect signal.
+function Reconnect.errorCode(gui,core)
+    local ok,code=pcall(function() return gui:GetErrorCode().Value end)
+    if ok and code and code>0 then return code end
+    local overlay=core:FindFirstChild("RobloxPromptGui")
+    local prompts=overlay and overlay:FindFirstChild("promptOverlay")
+    local prompt=prompts and prompts:FindFirstChild("ErrorPrompt")
+    if prompt and prompt.Visible and overlay.Enabled then
+        local message=prompt:FindFirstChild("ErrorMessage",true)
+        if message and message:IsA("TextLabel") then
+            return tonumber(message.Text:match("[Ee]rror [Cc]ode:%s*(%d+)"))
+        end
+    end
+end
+
+-- One controller per script. Only a confirmed network disconnect starts a retry cycle.
+function Reconnect.controller(config,prepare,travel)
+    local self={attempts=0}
+    function self:phase(name,now)
+        if name=="Failed" or name=="Cancelled" then
+            self.traveling=nil
+            if self.attempts>0 then self.due=now+config.ReconnectDelay end
+        elseif name=="Started" or name=="InProgress" then
+            self.traveling=now+45
+        end
+    end
+    function self:step(now,code)
+        if self.closed or not config.AutoReconnect then
+            self.due=nil
+            return
+        end
+        if self.traveling and now<self.traveling then return end
+        if not Reconnect.allowed(code) then
+            self.due=nil
+            return
+        end
+        if self.attempts>=config.MaxReconnectAttempts then self.status="Retry limit reached"; return end
+        if not self.due then
+            self.due=now+config.ReconnectDelay
+            self.status="Disconnected ("..code..")"
+            return
+        end
+        if now<self.due or self.busy then return end
+        self.busy=true
+        self.attempts+=1
+        self.status="Reconnecting "..self.attempts.."/"..config.MaxReconnectAttempts
+        self.due=now+config.ReconnectDelay
+        local ok,ready=pcall(prepare)
+        if ok and ready and not self.closed and config.AutoReconnect then
+            self.traveling=now+45
+            if not pcall(travel,OVERWORLD) then
+                self.traveling=nil
+                self.status="Rejoin failed"
+            end
+        else
+            self.status="Resume unavailable"
+        end
+        self.busy=false
+    end
+    return self
+end
+
+function Reconnect.watch(config,player,prepare,enabled)
+    Reconnect.validate(config)
+    if game.GameId~=10778033190 then return end
+    local gui=game:GetService("GuiService")
+    local teleport=game:GetService("TeleportService")
+    local self=Reconnect.controller(config,prepare,function(place)
+        teleport:Teleport(place,player)
+    end)
+    local phase=player.OnTeleport:Connect(function(value) self:phase(value.Name,os.clock()) end)
+    local failed=teleport.TeleportInitFailed:Connect(function(who)
+        if who==player then self:phase("Failed",os.clock()) end
+    end)
+    function self:close()
+        self.closed=true
+        phase:Disconnect()
+        failed:Disconnect()
+    end
+    task.spawn(function()
+        while not self.closed do
+            if config.AutoReconnect and (not enabled or enabled()) then
+                local ok,code=pcall(function() return Reconnect.errorCode(gui,game:GetService("CoreGui")) end)
+                self:step(os.clock(),ok and code or nil)
+            else
+                self.due=nil
+            end
+            task.wait(1)
+        end
+    end)
+    return self
+end
+function Reconnect.notify(url,name)
+    if type(url)~="string" or not (url:match("^https://discord%.com/api/webhooks/%d+/[%w_-]+$")
+        or url:match("^https://discordapp%.com/api/webhooks/%d+/[%w_-]+$")) then return end
+    local send=request or http_request or (syn and syn.request)
+    if type(send)~="function" then return end
+    task.spawn(function()
+        pcall(send,{Url=url,Method="POST",Headers={["Content-Type"]="application/json"},
+            Body=game:GetService("HttpService"):JSONEncode({content=name.." reconnected to Anime Champions X."})})
+    end)
+end
+return Reconnect
+
+end
 bundled.Defense = function()
 local Defense = {}
 local priority = {"might","frenzy","finisher","quickcast","fortitude","reinforcements"}
@@ -7505,7 +7626,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.33", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.34", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -7962,6 +8083,7 @@ end
 local unloadUI = ui.Unload
 function state.unload()
     if state.destroyed then return end
+    if state.reconnect then state.reconnect:close() end
     if state.teleportConnection then state.teleportConnection:Disconnect() end
     stop()
     state.destroyed = true
@@ -8277,6 +8399,7 @@ syncing = false
 heartbeat = RunService.Heartbeat:Connect(function()
     local now = os.clock()
     if state.destroyed then return end
+    if state.reconnect and state.reconnect.due then return end
     guard:update(now)
     local mainTick = now >= nextTick
     if mainTick then
@@ -8407,13 +8530,55 @@ do
             startup.enabled = value
         end,
     })
+    local cfg={AutoReconnect=startup.available,ReconnectDelay=10,MaxReconnectAttempts=5}
+    local enabled=section:Toggle({
+        Name="Auto Reconnect",Flag="__HubReconnect",Default=cfg.AutoReconnect,
+        Tooltip="Rejoin on connection loss or timeout. Requires Auto Execute.",
+        Callback=function(value) cfg.AutoReconnect=value end,
+    })
+    local delayControl=section:Slider({Name="Reconnect delay (seconds)",Flag="__HubReconnectDelay",
+        Min=1,Max=120,Decimals=1,Default=10,Callback=function(value) cfg.ReconnectDelay=value end})
+    local attempts=section:Slider({Name="Max reconnect attempts",Flag="__HubReconnectTries",
+        Min=1,Max=10,Decimals=1,Default=5,Callback=function(value) cfg.MaxReconnectAttempts=value end})
+    function state.resumeConnection(raw)
+        local saved=HttpService:JSONDecode(raw)
+        enabled:Set(saved.config.AutoReconnect)
+        delayControl:Set(saved.config.ReconnectDelay)
+        attempts:Set(saved.config.MaxReconnectAttempts)
+        if not saved.values then return end
+        settings:restore(saved.values,catalogs,cardIds())
+        for _,id in ipairs(transactionFlags) do settings.values[id]=false end
+        settings.values.farm=false
+        sync()
+        if saved.defense then state.setOption("defense",true)
+        elseif saved.farm then state.start() end
+        notify("Reconnected to Anime Champions X.")
+    end
+    local function depart(rejoining)
+        if state.destroyed or not startup.enabled then return false end
+        local saved={config=cfg}
+        if rejoining then
+            saved.values=table.clone(settings.values)
+            saved.values.webhookAddress=nil
+            saved.farm=state.running
+            saved.defense=settings.values.defense
+        end
+        local resume=string.format([[
+local reopened=getgenv().AnimeChampionsDashboard
+if reopened and reopened.resumeConnection then reopened.resumeConnection(%q) end
+]],HttpService:JSONEncode(saved))
+        if not rejoining then resume..=Defense.resume(settings.values) end
+        local message=startup:depart(resume)
+        if message then notify(message) end
+        return startup.queued
+    end
     if startup.available then
+        state.reconnect=bundled.Reconnect().watch(cfg,player,function() return depart(true) end,function() return startup.enabled end)
         state.teleportConnection = player.OnTeleport:Connect(function(phase)
             if state.destroyed then return end
             if phase == Enum.TeleportState.Failed then startup.queued = false end
             if phase == Enum.TeleportState.Started or phase == Enum.TeleportState.InProgress then
-                local message = startup:depart(Defense.resume(settings.values))
-                if message then notify(message) end
+                depart(false)
             end
         end)
     end
