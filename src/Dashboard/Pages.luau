@@ -78,7 +78,9 @@ return {
 	} },
 	{ name = "Summon", sections = {
 		{ "Auto Summon", 1, {
-			select("banner", "Banner", "banners"), select("booster", "Luck Booster", "boosters"),
+			select("banner", "Banner", "banners"),
+            select("holidayCurrency", "Holiday Currency", "holidayCurrencies", false, "choose", "Holiday Banner only. Never spends the other currency."),
+            select("booster", "Luck Booster", "boosters"),
 			slider("pulls", "Pulls Per Summon", 1, 10, 10, "Maximum follows your purchased summon capacity."), toggle("summon", "Auto Summon"),
 			slider("summonTeamSlot", "Summon Team Slot", 0, 5, 0, "0 keeps the current team. Slots 1–5 use Saved Teams."),
 			slider("summonBudget", "Session Summon Budget", 0, 100000, 0, "0 is unlimited. Counts attempted banner costs until the hub reloads.", 50),

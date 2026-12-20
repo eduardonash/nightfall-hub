@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.34", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.35", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -326,7 +326,7 @@ local function sync()
     syncing = false
     if updateView then updateView() end
 end
-local connected = { summon=true, banner=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
+local connected = { summon=true, banner=true, holidayCurrency=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
     repair=true, repairs=true, offers=true, buy=true, keepGold=true,
     accept=true, claim=true, daily=true, milestones=true, pass=true, freeRewards=true, equip=true, questFirst=true,
     farm=true, targets=true, preferred=true, shiny=true, maxLevel=true,

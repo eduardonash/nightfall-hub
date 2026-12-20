@@ -313,6 +313,36 @@ return function(id, banner, getWorld)
 end
 
 end
+bundled.SummonPrice = function()
+local Price = {}
+Price.options = {
+    {id="choose",label="Choose currency"},
+    {id="candy_cane",label="Candy Canes"},
+    {id="gems",label="Gems"},
+}
+
+function Price.quote(rules, banner, v, vip, items, spent)
+    local currency=banner.pullCurrency
+    if v.banner=="holiday" then
+        currency=v.holidayCurrency
+        if currency~="gems" and currency~="candy_cane" then
+            return nil,"Choose Candy Canes or Gems for the Holiday Banner"
+        end
+    end
+    local offer=rules.price(banner,currency)
+    if not offer or offer.pullCurrency~=currency then return nil,"Selected currency is unavailable" end
+    local cost=rules.pullCost(offer,vip,v.pulls)
+    local budget=v.summonBudget or 0
+    if budget>0 and spent+cost>budget then return nil,"Next batch exceeds the session summon budget" end
+    if (items[currency] or 0)<cost then
+        local label=currency=="candy_cane" and "Candy Canes" or currency=="gems" and "Gems" or currency
+        return nil,"Not enough "..label.." (need "..cost..")"
+    end
+    return {currency=currency,cost=cost}
+end
+return Price
+
+end
 bundled.VibeUI = function()
 local gethui = function() return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui") end
 local setthreadidentity, getthreadidentity = nil, nil
@@ -4858,7 +4888,9 @@ return {
 	} },
 	{ name = "Summon", sections = {
 		{ "Auto Summon", 1, {
-			select("banner", "Banner", "banners"), select("booster", "Luck Booster", "boosters"),
+			select("banner", "Banner", "banners"),
+            select("holidayCurrency", "Holiday Currency", "holidayCurrencies", false, "choose", "Holiday Banner only. Never spends the other currency."),
+            select("booster", "Luck Booster", "boosters"),
 			slider("pulls", "Pulls Per Summon", 1, 10, 10, "Maximum follows your purchased summon capacity."), toggle("summon", "Auto Summon"),
 			slider("summonTeamSlot", "Summon Team Slot", 0, 5, 0, "0 keeps the current team. Slots 1–5 use Saved Teams."),
 			slider("summonBudget", "Session Summon Budget", 0, 100000, 0, "0 is unlimited. Counts attempted banner costs until the hub reloads.", 50),
@@ -5390,6 +5422,7 @@ local BannerService = require(R.Client.services.ClientBannerService)
 local Purchase = require(R.Client.services.ClientPurchaseService)
 local Vip = require(R.Shared.VipPass)
 local Globals=require(R.Client.services.ClientUIService.UIGlobals)
+local SummonPrice = bundled.SummonPrice()
 local bannerLabel = bundled.BannerLabel()
 local Game = {}
 Game.shopQuantityLimit = Merchants.maxQuantity
@@ -5410,7 +5443,7 @@ function Game.pullCapacity(id)
     return maximum,extra
 end
 local function bannerContext()
-    return { unlocked = Game.read("UnlockedBanners"), cleared = Game.read("ClearedBosses"), tutorialStep = Game.read("TutorialStep") }
+    return BannerService.progress(Fusion.peek)
 end
 local function add(list, id, label) table.insert(list, { id = tostring(id), label = label or tostring(id) }) end
 function Game.catalogs(preferences)
@@ -5501,6 +5534,7 @@ function Game.catalogs(preferences)
             table.sort(list, function(a, b) return a.label < b.label end)
         end
     end
+    result.holidayCurrencies=SummonPrice.options
     return result
 end
 function Game.new(state,settings)
@@ -5539,24 +5573,23 @@ function Game.new(state,settings)
         local id=v.banner
         local banner=Banners[id]
         if not banner then return nil,"Select a banner" end
-        if not BannerRules.isUnlocked(id,bannerContext()) then return nil,"Selected banner is locked" end
-        if not BannerRules.isOpen(banner,workspace:GetServerTimeNow()) then return nil,"Banner closed" end
+        local context=bannerContext()
+        if not BannerRules.isUnlocked(id,context) then return nil,"Selected banner is locked" end
+        if not BannerRules.isOpen(banner,context.running,workspace:GetServerTimeNow()) then return nil,"Banner closed" end
         if BannerService.IsPulling() then return nil,"Waiting for current summon" end
         if not BannerRules.isPullCount(banner,v.pulls,Game.extraPulls()) then return nil,"Pull quantity exceeds your current capacity" end
         if Storage.room(Game.read("Champions") or {},Game.read("ChampionStorageCapacity"))<v.pulls then return nil,"Champion storage full" end
-        local price=BannerRules.pullCost(banner,(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true,v.pulls)
-        local budget = v.summonBudget or 0
-        if budget > 0 and (self.summonSpent or 0) + price > budget then
-            return nil,"Next batch exceeds the session summon budget"
-        end
-        if (items[banner.pullCurrency] or 0)<price then return nil,"Not enough " .. banner.pullCurrency end
+        local vip=(Fusion.peek(Purchase.OwnedPasses) or {})[Vip.KEY]==true
+        local quote,reason=SummonPrice.quote(BannerRules,banner,v,vip,items,self.summonSpent or 0)
+        if not quote then return nil,reason end
+        local pulls=v.pulls
         local booster=v.booster~="" and v.booster~="none" and v.booster or nil
         if booster and (items[booster] or 0)<1 then return nil,"Selected booster is unavailable" end
         return function()
             if state.destroyed or not settings.values.summon then return false,"Cancelled" end
             -- An uncertain response may still have cost currency.
-            self.summonSpent = (self.summonSpent or 0) + price
-            local results=Network.PullFromBanner:InvokeServer(id,v.pulls,booster)
+            self.summonSpent = (self.summonSpent or 0) + quote.cost
+            local results=Network.PullFromBanner:InvokeServer(id,pulls,booster,quote.currency)
             if type(results)=="table" and next(results) and self.emit then self.emit("summon",results) end
             return type(results)=="table" and next(results)~=nil,"Summon was rejected"
         end
@@ -5637,8 +5670,13 @@ function Game.new(state,settings)
         if v.summon and (table.find(v.priority,"Auto Summon") or 99)<=(maximumRank or math.huge) then
             local callback,reason=self:summonPlan(v,items)
             if callback then
+                local selected,currency=v.banner,v.holidayCurrency
                 submit("Summon",function()
                     return state.withSlot(v.summonTeamSlot,false,function()
+                        local current=settings.values
+                        if current.banner~=selected or (selected=="holiday" and current.holidayCurrency~=currency) then
+                            return false,"Summon selection changed"
+                        end
                         local fresh, why = self:summonPlan(settings.values,Game.read("Items") or {})
                         if not fresh then return false, why end
                         return fresh()
@@ -7626,7 +7664,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.34", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.35", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -7886,7 +7924,7 @@ local function sync()
     syncing = false
     if updateView then updateView() end
 end
-local connected = { summon=true, banner=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
+local connected = { summon=true, banner=true, holidayCurrency=true, booster=true, pulls=true, unlockBanners=true, world=true, newest=true,
     repair=true, repairs=true, offers=true, buy=true, keepGold=true,
     accept=true, claim=true, daily=true, milestones=true, pass=true, freeRewards=true, equip=true, questFirst=true,
     farm=true, targets=true, preferred=true, shiny=true, maxLevel=true,

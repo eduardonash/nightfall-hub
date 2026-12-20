@@ -1,5 +1,11 @@
 # Nightfall Hub
 
+## 1.7.35 · Holiday Auto Summon
+
+Under **Summon → Auto Summon**, select **Holiday Banner**, choose **Candy Canes** or **Gems** in **Holiday Currency**, then enable **Auto Summon**. With no currency selected, the Hub waits. Insufficient funds never trigger a switch. Other banners use their own default currency.
+
+The Hub checks the active event and uses the selected price with your VIP discount and pull count. The session budget still counts attempted costs across currencies. Live client checks used a mock purchase endpoint.
+
 ## 1.7.34 · Auto Reconnect
 
 Auto Reconnect defaults on for connection timeout (266) and connection loss (277). It waits 10 seconds before rejoining the Anime Champions X overworld and allows up to five attempts per disconnected client. An in-progress teleport gets up to 45 seconds before another attempt. Kicks, duplicate logins, and ordinary teleport failures do not start a reconnect cycle.
