@@ -63,7 +63,6 @@ function Stats.new(state, settings, Model, webhook)
     local timer = label(panel, "00:00", UDim2.new(1,-58,0,0), UDim2.fromOffset(46,height), Enum.TextXAlignment.Right)
     timer.TextColor3 = muted
     timer.Font = Enum.Font.GothamBold
-    timer.Active = true
     fit(timer,12)
     local scroll = Instance.new("ScrollingFrame")
     scroll.Position = UDim2.fromOffset(8,0)
@@ -78,11 +77,25 @@ function Stats.new(state, settings, Model, webhook)
     local empty = label(panel, "Choose Tracked Materials", UDim2.fromOffset(14,0), UDim2.new(1,-94,0,height))
     empty.TextColor3 = muted
     empty.Visible = false
-    local drag, dragInput, startInput, startPosition
+    -- One hit surface above the icons, labels and ScrollingFrame.
+    local handle=Instance.new("Frame")
+    handle.Name="DragSurface"
+    handle.BackgroundTransparency=1
+    handle.Size=UDim2.fromScale(1,1)
+    handle.Active=true
+    handle.ZIndex=10
+    handle.Parent=panel
+    local pointer, origin, initial, axis, startScroll
+    local function release()
+        pointer, origin, initial, axis = nil, nil, nil, nil
+    end
+    local function scrollTo(x)
+        local limit=math.max(0,scroll.CanvasSize.X.Offset-scroll.Size.X.Offset)
+        scroll.CanvasPosition=Vector2.new(math.clamp(x,0,limit),0)
+    end
     local function clampPosition(x, y)
-        local camera = workspace.CurrentCamera
-        local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
-        return math.clamp(x, 0, math.max(0, viewport.X - panel.AbsoluteSize.X)), math.clamp(y, 0, math.max(0, viewport.Y - panel.AbsoluteSize.Y - 40))
+        local viewport = gui.AbsoluteSize
+        return math.clamp(x, 0, math.max(0, viewport.X - panel.Size.X.Offset)), math.clamp(y, 0, math.max(0, viewport.Y - panel.Size.Y.Offset))
     end
     function self:setPosition(value)
         if type(value) ~= "table" or type(value.x) ~= "number" or type(value.y) ~= "number" or value.x ~= value.x or value.y ~= value.y then return end
@@ -90,22 +103,39 @@ function Stats.new(state, settings, Model, webhook)
         panel.Position = UDim2.fromOffset(x, y)
     end
     function self:position() return { x = panel.Position.X.Offset, y = panel.Position.Y.Offset } end
-    table.insert(connections, timer.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            drag, dragInput, startInput, startPosition = true, input, input.Position, panel.Position
+    table.insert(connections,handle.InputBegan:Connect(function(input)
+        local touch=input.UserInputType==Enum.UserInputType.Touch
+        if pointer or not (touch or input.UserInputType==Enum.UserInputType.MouseButton1) then return end
+        pointer,origin,initial=input,input.Position,panel.Position
+        startScroll=scroll.CanvasPosition.X
+        if not touch or not scroll.ScrollingEnabled or origin.X>=timer.AbsolutePosition.X then
+            axis="move"
         end
     end))
-    table.insert(connections, Input.InputChanged:Connect(function(input)
-        if not drag then return end
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input == dragInput then
-            local delta = input.Position - startInput
-            self:setPosition({ x = startPosition.X.Offset + delta.X, y = startPosition.Y.Offset + delta.Y })
+    table.insert(connections,handle.InputChanged:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseWheel and scroll.ScrollingEnabled then
+            scrollTo(scroll.CanvasPosition.X-input.Position.Z*cellWidth)
         end
     end))
-    table.insert(connections, Input.InputEnded:Connect(function(input)
-        if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
+    table.insert(connections,Input.InputChanged:Connect(function(input)
+        if not pointer then return end
+        if pointer.UserInputType==Enum.UserInputType.Touch then
+            if input~=pointer then return end
+        elseif input.UserInputType~=Enum.UserInputType.MouseMovement then return end
+        local delta=input.Position-origin
+        if not axis then
+            if math.max(math.abs(delta.X),math.abs(delta.Y))<5 then return end
+            axis=math.abs(delta.X)>math.abs(delta.Y) and "scroll" or "move"
+        end
+        if axis=="scroll" then scrollTo(startScroll-delta.X); return end
+        local x,y=clampPosition(initial.X.Offset+delta.X,initial.Y.Offset+delta.Y)
+        panel.Position=UDim2.fromOffset(x,y)
     end))
-    table.insert(connections, Input.WindowFocusReleased:Connect(function() drag = false end))
+    table.insert(connections,Input.InputEnded:Connect(function(input)
+        if input==pointer or (pointer and pointer.UserInputType==Enum.UserInputType.MouseButton1
+            and input.UserInputType==Enum.UserInputType.MouseButton1) then release() end
+    end))
+    table.insert(connections,Input.WindowFocusReleased:Connect(release))
     local display={elapsedSeconds=0,resources={}}
     local selected={}
     function self:snapshot(now, forDisplay)
@@ -124,7 +154,7 @@ function Stats.new(state, settings, Model, webhook)
     end
     function self:tick(now)
         local visible=settings.values.showTracker and not settings.values.blackScreen
-        if gui.Enabled~=visible then gui.Enabled=visible end
+        if gui.Enabled~=visible then release(); gui.Enabled=visible end
         if now < self.nextSample then return end
         self.nextSample = now + 1
         local balances = Fusion.peek(Data.Items)

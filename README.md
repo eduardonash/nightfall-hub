@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.41 - Drag the stats strip
+
+Drag anywhere on the strip with a mouse. Use the wheel over the strip to scroll extra materials. On touch screens, drag anywhere when the materials fit. When they overflow, swipe the materials horizontally to scroll, or drag the timer to move in any direction.
+
 ## 1.7.40 - One-line Session Stats
 
 The floating strip shows session gains and hourly rates beside each material icon. Drag the timer to move it and scroll horizontally over the materials for more than two. The timer switches from MM:SS to HH:MM:SS at one hour. Balance tracking, the black screen overlay and webhook reports are unchanged.
