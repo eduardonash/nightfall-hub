@@ -6038,18 +6038,32 @@ function Runs.new(state,settings,emit)
                 and F.peek(Globals.GamemodeId)=="overworld" and not F.peek(Transition.Active)
         end
         if not valid() then return false,"Boss selection changed" end
-        local arrived=false
-        if not Warp.Warp(HubWarp.bossGate(id),function() arrived=true end) then
-            return false,"Waiting for boss gate travel"
-        end
-        local deadline=os.clock()+warpTimeout+2
         local function atGate()
-            return arrived and Players.LocalPlayer:GetAttribute(Overworld.CurrentWorldAttribute)==id
+            local player=Players.LocalPlayer
+            if player:GetAttribute(Overworld.CurrentWorldAttribute)~=id or F.peek(Warp.Busy) then return false end
+            local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if not root then return false end
+            for _,gate in ipairs(game:GetService("CollectionService"):GetTagged("BossGate")) do
+                if gate:GetAttribute("WorldId")~=id or not gate:IsDescendantOf(workspace) then continue end
+                local anchor=gate:FindFirstChild("PromptAnchor",true)
+                if not anchor or not anchor:IsA("BasePart") then continue end
+                local distance=(anchor.Position-root.Position).Magnitude
+                for _,prompt in ipairs(anchor:GetChildren()) do
+                    if prompt:IsA("ProximityPrompt") and prompt.Enabled and distance<=prompt.MaxActivationDistance then
+                        return true
+                    end
+                end
+            end
+            return false
         end
-        repeat task.wait(0.1) until atGate() or not valid() or os.clock()>=deadline
-        if not atGate() or not valid() then
-            return false,"Waiting for boss gate arrival"
+        if not atGate() then
+            if not F.peek(Warp.Busy) and not Warp.Warp(HubWarp.bossGate(id)) then
+                return false,"Waiting for boss gate travel"
+            end
+            local deadline=os.clock()+warpTimeout+2
+            repeat task.wait(0.1) until atGate() or state.destroyed or not settings.values.boss or os.clock()>=deadline
         end
+        if not valid() or not atGate() then return false,"Waiting for boss gate arrival" end
         return Network.ChallengeBoss:InvokeServer(id)
     end
     function self:plan()
@@ -7692,7 +7706,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.36", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.37", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)

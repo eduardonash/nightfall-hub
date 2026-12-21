@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.37 - World Boss gate arrival
+
+The Hub checks the selected world's loaded boss gate and its enabled interaction range before challenging. If already in range, it skips the warp. After travel, the Hub checks the gate directly even if the warp completion callback never fires.
+
 ## 1.7.36 · World Boss repeats and teleport settings
 
 Under **Farm → World Bosses**, choose **Boss To Repeat**, then enable **Repeat Cleared Boss** and **Auto World Boss**. The Hub checks the repair and team requirements, warps to the boss gate, and challenges the selected boss. At results it votes Retry independently of Auto Vote. If retry is disabled or stalls, it votes to return to the lobby and can start another attempt. With repeat off, Auto World Boss only challenges an uncleared boss in the current world.
