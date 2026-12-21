@@ -6700,12 +6700,14 @@ local Fusion = require(game.ReplicatedStorage.Packages.Fusion)
 local Data = require(game.ReplicatedStorage.Client.services.ClientDataService).Fusion
 local Items = require(game.ReplicatedStorage.Shared.ItemDefs)
 local Stats = {}
-local panelWidth, cardHeight, gap, headerHeight = 336, 98, 8, 42
+local panelWidth, cardHeight, gap, headerHeight = 248, 62, 6, 28
 local muted = Color3.fromRGB(163, 172, 188)
 local accent = Color3.fromRGB(255, 179, 91)
 
 local function compact(value)
     local magnitude = math.abs(value)
+    if magnitude >= 1e12 then return string.format("%.1ft", value / 1e12) end
+    if magnitude >= 1e9 then return string.format("%.1fb", value / 1e9) end
     if magnitude >= 1000000 then return string.format("%.1fm", value / 1000000) end
     if magnitude >= 1000 then return string.format("%.1fk", value / 1000) end
     return tostring(math.round(value))
@@ -6736,7 +6738,7 @@ function Stats.new(state, settings, Model, webhook)
     local panel = Instance.new("Frame")
     panel.Name = "Tracker"
     panel.Position = UDim2.fromOffset(18, 90)
-    panel.Size = UDim2.fromOffset(panelWidth, headerHeight + cardHeight + 12)
+    panel.Size = UDim2.fromOffset(panelWidth, headerHeight + cardHeight + 7)
     panel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
     panel.BorderSizePixel = 0
     panel.Parent = gui
@@ -6747,15 +6749,16 @@ function Stats.new(state, settings, Model, webhook)
     border.Color = Color3.fromRGB(76, 81, 91)
     border.Thickness = 1
     border.Parent = panel
-    local title = label(panel, "Session Stats", UDim2.fromOffset(12, 0), UDim2.new(1, -24, 0, headerHeight))
+    local title = label(panel, "Session Stats", UDim2.fromOffset(9, 0), UDim2.new(1, -14, 0, headerHeight))
     title.Font = Enum.Font.GothamBold
-    title.TextSize = 14
+    title.TextSize = 12
     title.Active = true
-    local timer = label(panel, "00:00:00", UDim2.new(1, -112, 0, 0), UDim2.fromOffset(100, headerHeight), Enum.TextXAlignment.Right)
+    local timer = label(panel, "00:00:00", UDim2.new(1, -109, 0, 0), UDim2.fromOffset(100, headerHeight), Enum.TextXAlignment.Right)
+    timer.TextSize = 11
     timer.TextColor3 = muted
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Position = UDim2.fromOffset(12, headerHeight)
-    scroll.Size = UDim2.new(1, -24, 0, cardHeight)
+    scroll.Position = UDim2.fromOffset(7, headerHeight)
+    scroll.Size = UDim2.new(1, -14, 0, cardHeight)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
     scroll.ScrollBarThickness = 3
@@ -6770,7 +6773,7 @@ function Stats.new(state, settings, Model, webhook)
     grid.CellPadding = UDim2.fromOffset(gap, gap)
     grid.CellSize = UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
     grid.Parent = scroll
-    local empty = label(panel, "Choose Tracked Materials in Farm → Performance", UDim2.fromOffset(12, headerHeight), UDim2.new(1, -24, 0, 24))
+    local empty = label(panel, "Select materials in Webhook", UDim2.fromOffset(7, headerHeight), UDim2.new(1, -14, 0, 24))
     empty.TextColor3 = muted
     empty.Visible = false
     local drag, dragInput, startInput, startPosition
@@ -6841,20 +6844,21 @@ function Stats.new(state, settings, Model, webhook)
                     rounding.Parent = frame
                     local icon = Instance.new("ImageLabel")
                     icon.BackgroundTransparency = 1
-                    icon.Position = UDim2.fromOffset(9, 8)
-                    icon.Size = UDim2.fromOffset(24, 24)
+                    icon.Position = UDim2.fromOffset(6, 3)
+                    icon.Size = UDim2.fromOffset(16, 16)
                     icon.ScaleType = Enum.ScaleType.Fit
                     local itemIcon = Items.get(resource.id).icon
                     if type(itemIcon) == "string" then icon.Image = itemIcon end
                     icon.Parent = frame
                     row = {
                         frame = frame,
-                        balance = label(frame, "", UDim2.fromOffset(10, 34), UDim2.new(1, -20, 0, 26)),
-                        earned = label(frame, "", UDim2.fromOffset(10, 62), UDim2.new(1, -20, 0, 15)),
-                        rate = label(frame, "", UDim2.fromOffset(10, 77), UDim2.new(1, -20, 0, 15)),
+                        balance = label(frame, "", UDim2.fromOffset(7, 19), UDim2.new(1, -14, 0, 23)),
+                        earned = label(frame, "", UDim2.fromOffset(7, 42), UDim2.new(0.48, -7, 0, 16)),
+                        rate = label(frame, "", UDim2.new(0.48, 0, 0, 42), UDim2.new(0.52, -6, 0, 16), Enum.TextXAlignment.Right),
                     }
-                    label(frame, resource.name, UDim2.fromOffset(39, 8), UDim2.new(1, -47, 0, 24))
-                    row.balance.TextSize = 22
+                    label(frame, resource.name, UDim2.fromOffset(26, 2), UDim2.new(1, -31, 0, 18)).TextSize = 11
+                    row.balance.TextSize = 17
+                    row.earned.TextSize = 11
                     row.balance.Font = Enum.Font.GothamBold
                     row.earned.TextColor3 = accent
                     row.rate.TextColor3 = muted
@@ -6863,8 +6867,8 @@ function Stats.new(state, settings, Model, webhook)
                 end
                 row.frame.LayoutOrder = index
                 row.balance.Text = compact(resource.balance)
-                row.earned.Text = "+" .. compact(resource.earned) .. " this session"
-                row.rate.Text = "~" .. compact(resource.perHour) .. " earned/hr"
+                row.earned.Text = "+" .. compact(resource.earned)
+                row.rate.Text = compact(resource.perHour) .. "/h"
             end
             for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
             local count = #snapshot.resources
@@ -6877,8 +6881,8 @@ function Stats.new(state, settings, Model, webhook)
                 grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
                 local visibleRows = math.min(math.ceil(count / 2), 2)
                 local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
-                scroll.Size = UDim2.new(1, -24, 0, height)
-                panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 12)
+                scroll.Size = UDim2.new(1, -14, 0, height)
+                panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 7)
                 self:setPosition(self:position())
             end
             local elapsed = math.floor(snapshot.elapsedSeconds)
@@ -7706,7 +7710,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.38", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.39", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)

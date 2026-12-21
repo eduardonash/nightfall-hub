@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.39 - Compact Session Stats
+
+The floating panel measures 248 by 97 pixels with Gems and Gold selected. Each card shows the balance above the orange session gain and hourly rate. Drag the header to move it. Choose materials under Webhook > Session Stats.
+
 ## 1.7.38 - Overworld return
 
 Initialize target selections before scanning loaded enemies on arrival. This lets the queued settings restore when a boss run returns directly to a populated world.
