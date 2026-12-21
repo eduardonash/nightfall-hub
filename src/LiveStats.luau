@@ -4,9 +4,16 @@ local Fusion = require(game.ReplicatedStorage.Packages.Fusion)
 local Data = require(game.ReplicatedStorage.Client.services.ClientDataService).Fusion
 local Items = require(game.ReplicatedStorage.Shared.ItemDefs)
 local Stats = {}
-local panelWidth, cardHeight, gap, headerHeight = 248, 62, 6, 28
-local muted = Color3.fromRGB(163, 172, 188)
-local accent = Color3.fromRGB(255, 179, 91)
+local cellWidth, height = 125, 36
+local muted = Color3.fromRGB(171, 181, 200)
+local rates = {gems=Color3.fromRGB(117,223,255),gold=Color3.fromRGB(255,205,106)}
+local function fit(text, maximum)
+    text.TextScaled=true
+    local limit=Instance.new("UITextSizeConstraint")
+    limit.MaxTextSize=maximum
+    limit.MinTextSize=8
+    limit.Parent=text
+end
 
 local function compact(value)
     local magnitude = math.abs(value)
@@ -42,42 +49,33 @@ function Stats.new(state, settings, Model, webhook)
     local panel = Instance.new("Frame")
     panel.Name = "Tracker"
     panel.Position = UDim2.fromOffset(18, 90)
-    panel.Size = UDim2.fromOffset(panelWidth, headerHeight + cardHeight + 7)
+    panel.Size = UDim2.fromOffset(316, height)
     panel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
     panel.BorderSizePixel = 0
     panel.Parent = gui
     local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
+    corner.CornerRadius = UDim.new(0, height/2)
     corner.Parent = panel
     local border = Instance.new("UIStroke")
     border.Color = Color3.fromRGB(76, 81, 91)
     border.Thickness = 1
     border.Parent = panel
-    local title = label(panel, "Session Stats", UDim2.fromOffset(9, 0), UDim2.new(1, -14, 0, headerHeight))
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 12
-    title.Active = true
-    local timer = label(panel, "00:00:00", UDim2.new(1, -109, 0, 0), UDim2.fromOffset(100, headerHeight), Enum.TextXAlignment.Right)
-    timer.TextSize = 11
+    local timer = label(panel, "00:00", UDim2.new(1,-58,0,0), UDim2.fromOffset(46,height), Enum.TextXAlignment.Right)
     timer.TextColor3 = muted
+    timer.Font = Enum.Font.GothamBold
+    timer.Active = true
+    fit(timer,12)
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Position = UDim2.fromOffset(7, headerHeight)
-    scroll.Size = UDim2.new(1, -14, 0, cardHeight)
+    scroll.Position = UDim2.fromOffset(8,0)
+    scroll.Size = UDim2.fromOffset(2*cellWidth,height)
     scroll.BackgroundTransparency = 1
     scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 3
-    scroll.VerticalScrollBarInset = Enum.ScrollBarInset.Always
-    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ScrollBarThickness = 2
+    scroll.ScrollBarImageColor3 = muted
+    scroll.ScrollingDirection = Enum.ScrollingDirection.X
     scroll.CanvasSize = UDim2.new()
     scroll.Parent = panel
-    local grid = Instance.new("UIGridLayout")
-    grid.SortOrder = Enum.SortOrder.LayoutOrder
-    grid.FillDirectionMaxCells = 2
-    grid.CellPadding = UDim2.fromOffset(gap, gap)
-    grid.CellSize = UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
-    grid.Parent = scroll
-    local empty = label(panel, "Select materials in Webhook", UDim2.fromOffset(7, headerHeight), UDim2.new(1, -14, 0, 24))
+    local empty = label(panel, "Choose Tracked Materials", UDim2.fromOffset(14,0), UDim2.new(1,-94,0,height))
     empty.TextColor3 = muted
     empty.Visible = false
     local drag, dragInput, startInput, startPosition
@@ -92,7 +90,7 @@ function Stats.new(state, settings, Model, webhook)
         panel.Position = UDim2.fromOffset(x, y)
     end
     function self:position() return { x = panel.Position.X.Offset, y = panel.Position.Y.Offset } end
-    table.insert(connections, title.InputBegan:Connect(function(input)
+    table.insert(connections, timer.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             drag, dragInput, startInput, startPosition = true, input, input.Position, panel.Position
         end
@@ -140,57 +138,70 @@ function Stats.new(state, settings, Model, webhook)
                 local row = rows[resource.id]
                 if not row then
                     local frame = Instance.new("Frame")
-                    frame.BackgroundColor3 = Color3.fromRGB(31, 34, 40)
-                    frame.BorderSizePixel = 0
+                    frame.Name = resource.id
+                    frame.BackgroundTransparency = 1
+                    frame.Size = UDim2.fromOffset(cellWidth,height)
                     frame.Parent = scroll
-                    local rounding = Instance.new("UICorner")
-                    rounding.CornerRadius = UDim.new(0, 6)
-                    rounding.Parent = frame
+                    local divider=Instance.new("Frame")
+                    divider.Size=UDim2.fromOffset(1,16)
+                    divider.Position=UDim2.fromOffset(0,10)
+                    divider.BorderSizePixel=0
+                    divider.BackgroundColor3=border.Color
+                    divider.Parent=frame
                     local icon = Instance.new("ImageLabel")
                     icon.BackgroundTransparency = 1
-                    icon.Position = UDim2.fromOffset(6, 3)
-                    icon.Size = UDim2.fromOffset(16, 16)
+                    icon.Position = UDim2.fromOffset(6,9)
+                    icon.Size = UDim2.fromOffset(18,18)
                     icon.ScaleType = Enum.ScaleType.Fit
                     local itemIcon = Items.get(resource.id).icon
-                    if type(itemIcon) == "string" then icon.Image = itemIcon end
-                    icon.Parent = frame
+                    if type(itemIcon)=="string" and itemIcon~="" then
+                        icon.Image=itemIcon
+                    else
+                        label(frame,resource.name:sub(1,2),icon.Position,icon.Size,Enum.TextXAlignment.Center)
+                    end
+                    icon.Parent=frame
                     row = {
-                        frame = frame,
-                        balance = label(frame, "", UDim2.fromOffset(7, 19), UDim2.new(1, -14, 0, 23)),
-                        earned = label(frame, "", UDim2.fromOffset(7, 42), UDim2.new(0.48, -7, 0, 16)),
-                        rate = label(frame, "", UDim2.new(0.48, 0, 0, 42), UDim2.new(0.52, -6, 0, 16), Enum.TextXAlignment.Right),
+                        frame=frame, divider=divider,
+                        earned=label(frame,"",UDim2.fromOffset(27,0),UDim2.fromOffset(45,height)),
+                        rate=label(frame,"",UDim2.fromOffset(74,0),UDim2.fromOffset(47,height),Enum.TextXAlignment.Right),
                     }
-                    label(frame, resource.name, UDim2.fromOffset(26, 2), UDim2.new(1, -31, 0, 18)).TextSize = 11
-                    row.balance.TextSize = 17
-                    row.earned.TextSize = 11
-                    row.balance.Font = Enum.Font.GothamBold
-                    row.earned.TextColor3 = accent
-                    row.rate.TextColor3 = muted
-                    row.rate.TextSize = 11
+                    row.earned.Font=Enum.Font.GothamBold
+                    row.rate.TextColor3=rates[resource.id] or muted
+                    fit(row.earned,13)
+                    fit(row.rate,12)
                     rows[resource.id] = row
                 end
-                row.frame.LayoutOrder = index
-                row.balance.Text = compact(resource.balance)
+                if row.index~=index then
+                    row.index=index
+                    row.frame.Position=UDim2.fromOffset((index-1)*cellWidth,0)
+                    row.divider.Visible=index>1
+                end
                 row.earned.Text = "+" .. compact(resource.earned)
                 row.rate.Text = compact(resource.perHour) .. "/h"
             end
             for id, row in pairs(rows) do if not selected[id] then row.frame:Destroy(); rows[id] = nil end end
             local count = #snapshot.resources
             local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-            if count~=self.layoutCount or viewport~=self.viewport then
-                self.viewport=viewport
-                self.layoutCount=count
-                empty.Visible = count == 0
-                scroll.Visible = count > 0
-                grid.CellSize = count == 1 and UDim2.new(1, -4, 0, cardHeight) or UDim2.new(0.5, -gap / 2 - 2, 0, cardHeight)
-                local visibleRows = math.min(math.ceil(count / 2), 2)
-                local height = count == 0 and 24 or visibleRows * (cardHeight + gap) - gap
-                scroll.Size = UDim2.new(1, -14, 0, height)
-                panel.Size = UDim2.fromOffset(panelWidth, headerHeight + height + 7)
+            local elapsed=math.floor(snapshot.elapsedSeconds)
+            local clockWidth=elapsed>=3600 and 78 or 58
+            if count~=self.layoutCount or viewport~=self.viewport or clockWidth~=self.clockWidth then
+                self.viewport,self.layoutCount,self.clockWidth=viewport,count,clockWidth
+                empty.Visible=count==0
+                scroll.Visible=count>0
+                local desired=count==1 and cellWidth or 2*cellWidth
+                local width=math.min(desired+8+clockWidth,viewport and viewport.X or 336)
+                local visibleWidth=math.max(1,width-8-clockWidth)
+                panel.Size=UDim2.fromOffset(width,height)
+                timer.Position=UDim2.new(1,-clockWidth,0,0)
+                timer.Size=UDim2.fromOffset(clockWidth-12,height)
+                scroll.Size=UDim2.fromOffset(visibleWidth,height)
+                scroll.CanvasSize=UDim2.fromOffset(count*cellWidth,0)
+                scroll.ScrollingEnabled=count*cellWidth>visibleWidth
+                scroll.CanvasPosition=Vector2.zero
                 self:setPosition(self:position())
             end
-            local elapsed = math.floor(snapshot.elapsedSeconds)
-            timer.Text = string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
+            timer.Text=elapsed>=3600 and string.format("%02d:%02d:%02d",elapsed//3600,elapsed//60%60,elapsed%60)
+                or string.format("%02d:%02d",elapsed//60,elapsed%60)
         end
         if settings.values.statsWebhook and settings.values.webhook then
             if now - self.lastReport >= settings.values.statsInterval then self:send(false); self.lastReport = now end
