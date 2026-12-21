@@ -1,5 +1,13 @@
 # Nightfall Hub
 
+## 1.7.36 · World Boss repeats and teleport settings
+
+Under **Farm → World Bosses**, choose **Boss To Repeat**, then enable **Repeat Cleared Boss** and **Auto World Boss**. The Hub checks the repair and team requirements, warps to the boss gate, and challenges the selected boss. At results it votes Retry independently of Auto Vote. If retry is disabled or stalls, it votes to return to the lobby and can start another attempt. With repeat off, Auto World Boss only challenges an uncleared boss in the current world.
+
+Leave **Settings → Startup → Auto Execute** on to carry current Hub settings, activity priorities, zone markers and summon spend across in-game teleports. Active spending toggles also resume. The queued launch does not save a profile or store the Discord webhook address. A fresh manual launch starts a new session. Manually saved preferences remain separate.
+
+The Hub no longer has Saved Teams or raid, chest and summon slot selectors. It leaves old team files alone. Auto Equip Best and quest-specific equip permissions remain available. Raid Runner is unchanged.
+
 ## 1.7.35 · Holiday Auto Summon
 
 Under **Summon → Auto Summon**, select **Holiday Banner**, choose **Candy Canes** or **Gems** in **Holiday Currency**, then enable **Auto Summon**. With no currency selected, the Hub waits. Insufficient funds never trigger a switch. Other banners use their own default currency.
@@ -12,7 +20,7 @@ Auto Reconnect defaults on for connection timeout (266) and connection loss (277
 
 Recovery depends on the client and executor continuing to run, exposing the disconnect code or the standard English error prompt, and accepting a queued teleport. It cannot restart a closed or crashed client. Rejoining may put you in a different server. The interrupted instance is not restored.
 
-Use **Settings → Startup → Auto Reconnect** with **Auto Execute** enabled. Set the delay to 1–120 seconds and the attempt limit to 1–10. The Hub shows a notification after rejoining and restores Auto Defense or Auto Farm if active. Spending, summons, and other transaction toggles stay off. The webhook address is excluded from reconnect data. Ordinary teleports keep their existing activity rules.
+Use **Settings → Startup → Auto Reconnect** with **Auto Execute** enabled. Set the delay to 1–120 seconds and the attempt limit to 1–10. Rejoining uses the same session handoff as ordinary teleports and shows a notification. The webhook address is excluded.
 
 ## 1.7.33
 
@@ -22,7 +30,7 @@ In a solo run, the Hub voted to retry two seconds after wave 25 defeat. Wave 1 s
 
 ## 1.7.32
 
-Enable **Gamemodes > Defense > Auto Defense** in a run or the overworld. In the overworld it requests solo Defense when unlocked or readies your existing Defense lobby. It leaves other parties alone. Enable Settings > Auto Execute for teleport continuation. Only Defense preferences carry into the next Defense instance.
+Enable **Gamemodes > Defense > Auto Defense** in a run or the overworld. In the overworld it requests solo Defense when unlocked or readies your existing Defense lobby. It leaves other parties alone. Enable Settings > Auto Execute for teleport continuation. The current session settings carry into the next Defense instance.
 
 Auto Defense runs without Auto Farm. It prioritizes enemies nearest the crystal, keeps the current fight within a 24-stud margin and attacks Gem Chests after threats. It ignores overworld filters and pauses regular retreat and quest actions in Defense. The status shows wave and crystal lives. The game keeps control of guard placements and reserves.
 
@@ -90,9 +98,8 @@ The hub reads the game's live gift list and matches each world's gift character.
 
 ## 1.7.20 · December 12, 2026
 
-Save your teams on the Farm tab. Choose slots 1–5 for Raid Team, Chest Team and Summon Team. Zero keeps the current roster. Raid and summon changes persist. A chest claim temporarily uses the chest slot, then attempts to restore the previous roster even after a failed claim. A manual change during a claim takes precedence. The hub waits up to five seconds for team confirmation. Auto Equip Best yields to configured raid and summon teams.
 
-Session Summon Budget counts attempted batch costs across banners and currencies until the hub reloads. Zero means unlimited. Set it before enabling Auto Summon. At 2,000 per batch, a 5,000 limit allows two batches. This was tested with simulated responses only.
+Session Summon Budget counts attempted batch costs across banners and currencies until a fresh manual launch. Zero means unlimited. Set it before enabling Auto Summon. At 2,000 per batch, a 5,000 limit allows two batches. This was tested with simulated responses only.
 
 The initial gift toggle covered only local packs. Version 1.7.21 adds travel and world-specific gift detection. Lobby decorations, the calendar and the Gift Picker are excluded.
 
@@ -104,7 +111,6 @@ Anime Champions X · Overworld, Missions and Raids
 
 Auto Farm can travel to selected enemies in unlocked worlds. If multiple worlds match, it stays in the current one when possible. Leave the enemy list empty to stay local. Zone Queue and newest-world travel take precedence.
 
-Saved Teams on the farm tab has five slots per player on this device. Saving overwrites that slot. Equipping checks champion ownership, capacity and lineup rules before requesting the change. The buttons require local file support. The team slot settings above can automatically equip these teams.
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/eduardonash/nightfall-hub/refs/heads/main/AnimeChampionsX.luau", true))()

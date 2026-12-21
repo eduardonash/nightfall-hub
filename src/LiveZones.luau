@@ -42,7 +42,7 @@ function Zones.new()
         if folder then folder.Parent = workspace end
     end
 
-    function self:add(worldId, character, root)
+    local function addCenter(worldId,center)
         local queue = self.worlds[worldId]
         if not queue then
             local folder = Instance.new("Folder")
@@ -51,14 +51,6 @@ function Zones.new()
             queue = {centers = {}, markers = {}, cursor = 1}
             self.worlds[worldId] = queue
         end
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = {character, folders[worldId]}
-        params.RespectCanCollide = true
-        local floor = workspace:Raycast(root.Position, Vector3.new(0, -30, 0), params)
-        local humanoid = character:FindFirstChildOfClass("Humanoid")
-        local height = root.Size.Y / 2 + (humanoid and humanoid.HipHeight or 2)
-        local center = Vector3.new(root.Position.X, floor and floor.Position.Y or root.Position.Y - height, root.Position.Z)
         local number = #queue.centers + 1
         local marker = Instance.new("Part")
         marker.Name = "Zone " .. number
@@ -92,8 +84,39 @@ function Zones.new()
         marker.Parent = folders[worldId]
         queue.centers[number] = center
         queue.markers[number] = marker
+        return number
+    end
+
+    function self:add(worldId,character,root)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = {character, folders[worldId]}
+        params.RespectCanCollide = true
+        local floor = workspace:Raycast(root.Position, Vector3.new(0, -30, 0), params)
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        local height = root.Size.Y / 2 + (humanoid and humanoid.HipHeight or 2)
+        local center = Vector3.new(root.Position.X, floor and floor.Position.Y or root.Position.Y - height, root.Position.Z)
+        local number=addCenter(worldId,center)
         self:show(worldId)
         return number
+    end
+
+    function self:snapshot()
+        local saved={}
+        for id,q in pairs(self.worlds) do
+            local centers={}
+            for i,c in ipairs(q.centers) do centers[i]={c.X,c.Y,c.Z} end
+            saved[id]={centers=centers,cursor=q.cursor}
+        end
+        return saved
+    end
+
+    function self:restore(saved)
+        self:clear()
+        for id,q in pairs(saved) do
+            for _,xyz in ipairs(q.centers) do addCenter(id,Vector3.new(table.unpack(xyz))) end
+            if self.worlds[id] then self.worlds[id].cursor=q.cursor end
+        end
     end
 
     function self:reset()

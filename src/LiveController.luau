@@ -63,7 +63,7 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             local record=self.failures[plan.key or plan.label]
             local rank=table.find(values.priority,plan.activity) or 99
             local allowed=plan.activity=="Defense" or plan.activity=="Champions" or rank<=(maximumRank or math.huge)
-            if allowed and not (plan.key and self.completed[plan.key]) and not (record and (record.attempts>=3 or now<record.retryAt)) then selected=plan; break end
+            if allowed and not (plan.key and self.completed[plan.key]) and not (record and ((record.attempts>=3 and plan.flag~="boss") or now<record.retryAt)) then selected=plan; break end
         end
         if not selected then
             self.message=self.runs.message or reason or "No eligible actions"
@@ -87,22 +87,13 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
                     task.wait(0.3)
                 end
                 if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
-                local function execute()
-                    if state.destroyed or not settings.values[selected.flag] then return false,"Cancelled" end
-                    return selected.run(function()
-                        if not state.destroyed then return settings.values end
-                    end, function(message)
-                        self.traitMessage = message
-                    end, function()
-                        state.setOption("questFeed", false)
-                    end)
-                end
-                if selected.activity == "Chests" then
-                    return state.withSlot(values.chestTeamSlot,true,execute)
-                elseif selected.flag == "raids" and (selected.label == "Select raid" or selected.label == "Ready for run") then
-                    return state.withSlot(values.raidTeamSlot,false,execute)
-                end
-                return execute()
+                return selected.run(function()
+                    if not state.destroyed then return settings.values end
+                end, function(message)
+                    self.traitMessage = message
+                end, function()
+                    state.setOption("questFeed", false)
+                end)
             end)
             if state.destroyed then return end
             self.busy=false
@@ -117,13 +108,14 @@ function Controller.new(state,settings,Progression,Loot,Runs,emit)
             end
             self.nextAt=os.clock()+(ok and success and (selected.successDelay or 2) or 5)
             if ok and success then
+                self.failures[selected.key or selected.label]=nil
                 if selected.key then self.completed[selected.key]=true end
                 self.message=selected.label.." · completed"
             else
                 local key=selected.key or selected.label
                 local record=self.failures[key] or {attempts=0}
                 record.attempts+=1
-                record.retryAt=self.nextAt
+                record.retryAt=self.nextAt+(selected.flag=="boss" and math.min(25,record.attempts*2) or 0)
                 self.failures[key]=record
                 self.message=selected.label.." · "..tostring(ok and message or success)
             end

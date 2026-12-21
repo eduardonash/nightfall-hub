@@ -4422,7 +4422,7 @@ function Library:CreateSettingsPage(window, watermark, keybindList)
 
 	-- apply the auto-load config once, after the whole UI (and all its setters) exist
 	local auto = Library:GetAutoLoad()
-	if auto then
+	if auto and not Library.SkipAutoLoad then
 		task.defer(function()
 			local raw = Library:ReadConfig(auto)
 			if raw then Library:LoadConfig(raw) end

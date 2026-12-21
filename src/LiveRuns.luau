@@ -12,6 +12,10 @@ local Transition=require(R.Client.services.ClientTeleportTransitionService)
 local Missions=require(R.Config.Missions)
 local Party=require(R.Shared.PartyRules)
 local Bosses=require(R.Config.Bosses)
+local WorldBoss=bundled.WorldBoss()
+local Warp=require(R.Client.services.ClientHubWarpService)
+local HubWarp=require(R.Shared.HubWarp)
+local warpTimeout=require(R.Config.HubWarp).TIMEOUT
 local Overworld=require(R.Config.OverworldMode)
 local Repairs=require(R.Config.Repairs)
 local Level=require(R.Config.LevelConfig)
@@ -32,7 +36,7 @@ function Runs.new(state,settings,emit)
     end)
     connect(Network.MatchResults_VoteState.OnClientEvent,function(value) self.vote=value end)
     connect(Network.StageScene_Talk.OnClientEvent,function() self.scene=true end)
-    connect(Network.Gamemode_RunReset.OnClientEvent,function() self.snapshot=nil; self.vote=nil; self.scene=false; self.finishedAt=nil end)
+    connect(Network.Gamemode_RunReset.OnClientEvent,function() self.snapshot=nil; self.vote=nil; self.scene=false; self.finishedAt=nil; self.bossVoteAt=nil end)
     function self:destroy() for _,connection in ipairs(self.connections) do connection:Disconnect() end end
     local function ready(level)
         local champions=F.peek(Data.Champions) or {}
@@ -42,6 +46,28 @@ function Runs.new(state,settings,emit)
             if not champions[uid] or Level.resolve(champions[uid]).level<level then return false end
         end
         return true
+    end
+    local function challenge(id,repeatBoss)
+        local function valid()
+            local v=settings.values
+            return not state.destroyed and v.boss and v.bossRepeat==repeatBoss
+                and (not repeatBoss or v.bossChoice==id) and not F.peek(Lobby.CurrentLobby)
+                and F.peek(Globals.GamemodeId)=="overworld" and not F.peek(Transition.Active)
+        end
+        if not valid() then return false,"Boss selection changed" end
+        local arrived=false
+        if not Warp.Warp(HubWarp.bossGate(id),function() arrived=true end) then
+            return false,"Waiting for boss gate travel"
+        end
+        local deadline=os.clock()+warpTimeout+2
+        local function atGate()
+            return arrived and Players.LocalPlayer:GetAttribute(Overworld.CurrentWorldAttribute)==id
+        end
+        repeat task.wait(0.1) until atGate() or not valid() or os.clock()>=deadline
+        if not atGate() or not valid() then
+            return false,"Waiting for boss gate arrival"
+        end
+        return Network.ChallengeBoss:InvokeServer(id)
     end
     function self:plan()
         local v=settings.values
@@ -59,6 +85,25 @@ function Runs.new(state,settings,emit)
             end
             local outcome=self.snapshot and self.snapshot.status or F.peek(Results.Outcome)
             if (outcome=="victory" or outcome=="defeat") and not self.finishedAt then self.finishedAt=os.clock() end
+            local activity=self.snapshot and self.snapshot.activityId or F.peek(Globals.ActivityId)
+            local bossWorld=mode=="stage" and activity and Bosses.worldOf(activity)
+            local bossChoice=WorldBoss.vote(v,mode,bossWorld,self.snapshot and self.snapshot.noRetry)
+            if bossChoice and (outcome=="victory" or outcome=="defeat") then
+                if not F.peek(Results.HasMatchResults) or os.clock()-self.finishedAt<2 then return end
+                if self.bossVoteAt then
+                    if os.clock()-self.bossVoteAt<15 then return end
+                    bossChoice="lobby"
+                end
+                return {activity="World Boss",flag="boss",label=bossChoice=="retry" and "Repeat world boss" or "Return to boss gate",
+                    run=function()
+                        if not WorldBoss.vote(settings.values,mode,bossWorld) or not F.peek(Results.HasMatchResults) then
+                            return false,"Boss results changed"
+                        end
+                        Results.SetVote(bossChoice)
+                        self.bossVoteAt=os.clock()
+                        return true
+                    end}
+            end
             if v.vote and (outcome=="victory" or outcome=="defeat") and os.clock()-(self.finishedAt or os.clock())>=v.voteDelay then
                 local action=mode=="raid" and v.afterRaid or v.afterMission
                 local choice=({world="lobby",retry="retry",next="next"})[action]
@@ -146,14 +191,15 @@ function Runs.new(state,settings,emit)
                 if plan then return {activity="Raid",flag="raids",label="Select raid",run=function() Lobby.SetChosenChallenge(v.raidChoice,v.raidTier); return true end} end
                 self.message=type(reason)=="table" and Localize.PlayerText.show(reason) or reason
             elseif activity=="World Boss" and v.boss then
-                local cleared=F.peek(Data.ClearedBosses) or {}
-                local id=v.bossRepeat and v.bossChoice or Players.LocalPlayer:GetAttribute(Overworld.CurrentWorldAttribute)
-                local boss=Bosses.get(id)
-                local repair=Repairs.forBossGate(id)
-                if boss and (not cleared[id] or v.bossRepeat) and repair and (F.peek(Data.Repaired) or {})[repair.id] and (not v.bossReady or ready(boss.level)) then
-                    return {activity="World Boss",flag="boss",label="Enter world boss",run=function() return Network.ChallengeBoss:InvokeServer(id) end}
+                if lobby then self.message="Waiting for existing lobby"; return end
+                local id,reason=WorldBoss.select(v,Players.LocalPlayer:GetAttribute(Overworld.CurrentWorldAttribute),
+                    Bosses.getAll(),F.peek(Data.ClearedBosses) or {},F.peek(Data.Repaired) or {},Repairs,ready)
+                if id then
+                    local repeatBoss=v.bossRepeat
+                    return {activity="World Boss",flag="boss",label="Challenge "..Bosses.getName(id),
+                        run=function() return challenge(id,repeatBoss) end}
                 end
-                self.message="Boss gate locked, boss cleared, or team levels below boss level"
+                self.message=reason
             end
         end
         return nil

@@ -66,7 +66,7 @@ local guard=bundled.LiveGuard().new()
 local globals=require(ReplicatedStorage.Client.services.ClientUIService.UIGlobals)
 local transition=require(ReplicatedStorage.Client.services.ClientTeleportTransitionService)
 local range = require(ReplicatedStorage.Config.CombatConfig).ATTACK_ORDER.MAX_DISTANCE
-local state = { version="1.7.35", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
+local state = { version="1.7.36", running = false, destroyed = false, active = nil, error = nil, attempts = 0, enemiesLeft = 0 }
 environment.AnimeChampionsDashboard = state
 local engineSettings = settings
 local settings = Settings.new(Pages)
@@ -113,7 +113,7 @@ local function enemies()
     for id, summary in pairs(packs.activeSummaries()) do
         local member = summary.members[1]
         local inArea=inInstance and world:get(id,components.PackWorld)==nil or not inInstance and world:get(id,components.PackWorld)==area
-        if (sizeFirst or inInstance and settings.values.defense) and inArea then
+        if (sizeFirst or inInstance and (settings.values.defense or settings.values.boss)) and inArea then
             member=nil
             for _,unit in ipairs(summary.members) do
                 local hp=world:get(unit,components.CurrentHealth)
@@ -439,7 +439,7 @@ for _, page in ipairs(Pages) do
                     if field.id=="equippedOnly" then actions.refresh() end
                     if field.id=="banner" then actions.refresh()end
                     if connected[field.id] then rewards:reset() end
-                    if field.kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
+                    if field.kind=="Toggle" or field.id=="bossChoice" then controllers:reset(); gameActions.failures=0 end
                 end
                 controls[field.id] = section[field.kind](section, config)
             end
@@ -542,70 +542,6 @@ function state.unload()
     overlay:destroy()
     unloadUI(ui)
     if environment.AnimeChampionsDashboard == state then environment.AnimeChampionsDashboard = nil end
-end
-do
-    local slots = farmTab:Section({ Name = "Saved Teams · This Device", Side = 2 })
-    local lineup = bundled.LiveLineup()
-    local rules = require(ReplicatedStorage.Shared.ChampionRules)
-    function state.withSlot(slot, temporary, action)
-        if not slot or slot == 0 then return action() end
-        if state.switchingTeam then return false, "Waiting for team switch" end
-        local file = "NightfallTeam_" .. player.UserId .. "_" .. slot .. ".json"
-        if type(isfile) ~= "function" or type(readfile) ~= "function" or not isfile(file) then
-            return false, "Save team slot " .. slot .. " first"
-        end
-        local loaded, target = pcall(function() return HttpService:JSONDecode(readfile(file)) end)
-        if not loaded or type(target) ~= "table" then return false, "Cannot read saved team " .. slot end
-        local function current() return LiveGame.read("EquippedChampions") end
-        local function equip(ids)
-            local team, reason = lineup.validate(ids, LiveGame.read("Champions"), LiveGame.read("EquipSlots"), rules)
-            if not team then return false, reason end
-            if fusion.peek(transition.Active) then return false, "Travel in progress" end
-            if globals.TeamChangeBlock and fusion.peek(globals.TeamChangeBlock) then return false,"Team changes are locked" end
-            network.SetEquippedChampions:FireServer(team)
-            local deadline = os.clock() + 5
-            repeat
-                task.wait(0.1)
-                if lineup.same(current(), team) then return true end
-            until os.clock() >= deadline
-            return false, "Team switch not confirmed"
-        end
-        state.switchingTeam = true
-        local ok, success, message, review = pcall(lineup.withTeam,target,temporary,current,equip,action)
-        state.switchingTeam = false
-        if not ok then return false, tostring(success) end
-        if review then notify(message) end
-        return success, message, review
-    end
-    local function useSlot(slot, save)
-        if state.switchingTeam then return notify("Waiting for team switch") end
-        local file = "NightfallTeam_" .. player.UserId .. "_" .. slot .. ".json"
-        if type(isfile) ~= "function" or type(readfile) ~= "function" or type(writefile) ~= "function" then
-            return notify("Local files are unavailable")
-        end
-        if not save and not isfile(file) then return notify("Team slot " .. slot .. " is empty") end
-        local source
-        if save then source = LiveGame.read("EquippedChampions")
-        else source = HttpService:JSONDecode(readfile(file)) end
-        local team, reason = lineup.validate(source, LiveGame.read("Champions"), LiveGame.read("EquipSlots"), rules)
-        if not team then return notify(reason) end
-        if save then
-            writefile(file, HttpService:JSONEncode(team))
-            notify("Saved " .. #team .. " champions in slot " .. slot)
-        elseif fusion.peek(transition.Active) then
-            notify("Wait for travel to finish")
-        else
-            network.SetEquippedChampions:FireServer(team)
-            notify("Requested team " .. slot)
-        end
-    end
-    for slot = 1, 5 do
-        for _, save in ipairs({true, false}) do
-            slots:Button():Add((save and "Save current team · " or "Equip team · ") .. slot, function()
-                if not pcall(useSlot, slot, save) then notify("Unable to use team slot " .. slot) end
-            end)
-        end
-    end
 end
 local profiles = farmTab:Section({ Name = "Preferences", Side = 2 })
 profiles:Button():Add("Unload", function() task.defer(state.unload) end)
@@ -796,7 +732,7 @@ local function tick(now)
         state.active, target = nil, nil
         if state.running and worldId and not useZones and not giftWorld and not rewards.busy
             and searchWorld(now, worldId, root, character, values) then return end
-        status:SetText(defenseLabel or "Waiting for eligible enemies. Check category, selected types and level cap.")
+        status:SetText(defenseLabel or (values.boss and not state.running and controllers.message) or "Waiting for eligible enemies. Check category, selected types and level cap.")
         return
     end
     if enemy.id ~= target then target, targetSince, teamWaitUntil = enemy.id, now, nil end
@@ -901,7 +837,7 @@ state.setOption = function(id, value)
     if id == "zoneQueue" then target=nil; zones:reset() end
     if id=="targetingMode" or id=="enemyCategory" or id=="biggerGroupsFirst" then target=nil end
     if connected[id] then rewards:reset() end
-    if settings.fields[id].kind=="Toggle" then controllers:reset(); gameActions.failures=0 end
+    if settings.fields[id].kind=="Toggle" or id=="bossChoice" then controllers:reset(); gameActions.failures=0 end
     sync()
 end
 state.start = function() state.setOption("farm", true) end
@@ -952,6 +888,7 @@ function ui:LoadConfig(raw)
     return ok, message
 end
 function ui:Unload() state.unload() end
+ui.SkipAutoLoad=environment.NightfallHubStarting==true
 local settingsTab = ui:CreateSettingsPage(window)
 do
     local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
@@ -986,28 +923,25 @@ do
         delayControl:Set(saved.config.ReconnectDelay)
         attempts:Set(saved.config.MaxReconnectAttempts)
         if not saved.values then return end
+        gameActions.summonSpent=saved.summonSpent or 0
+        settings.fields.pulls.max=LiveGame.pullCapacity(saved.values.banner)
         settings:restore(saved.values,catalogs,cardIds())
-        for _,id in ipairs(transactionFlags) do settings.values[id]=false end
-        settings.values.farm=false
+        if saved.zones then zones:restore(saved.zones) end
+        if saved.position then tracker:setPosition(saved.position) end
+        if settings.values.farm then applyFarmToggle(true) end
         sync()
-        if saved.defense then state.setOption("defense",true)
-        elseif saved.farm then state.start() end
-        notify("Reconnected to Anime Champions X.")
+        if saved.rejoining then notify("Reconnected to Anime Champions X.") end
     end
     local function depart(rejoining)
-        if state.destroyed or not startup.enabled then return false end
-        local saved={config=cfg}
-        if rejoining then
-            saved.values=table.clone(settings.values)
-            saved.values.webhookAddress=nil
-            saved.farm=state.running
-            saved.defense=settings.values.defense
-        end
+        if state.destroyed or not startup.enabled or startup.queued then return startup.queued end
+        local saved=bundled.AutoExecute().snapshot(settings.values,cfg,gameActions.summonSpent)
+        saved.rejoining=rejoining
+        saved.zones=zones:snapshot()
+        saved.position=tracker:position()
         local resume=string.format([[
 local reopened=getgenv().AnimeChampionsDashboard
 if reopened and reopened.resumeConnection then reopened.resumeConnection(%q) end
 ]],HttpService:JSONEncode(saved))
-        if not rejoining then resume..=Defense.resume(settings.values) end
         local message=startup:depart(resume)
         if message then notify(message) end
         return startup.queued

@@ -37,7 +37,7 @@ return {
 		} },
 		{ "World Bosses", 1, {
 			toggle("boss", "Auto World Boss"), toggle("bossReady", "Wait Until Strong Enough", true),
-			toggle("bossRepeat", "Repeat Cleared Boss"), select("bossChoice", "Boss To Repeat", "bosses"),
+			toggle("bossRepeat", "Repeat Cleared Boss", false, "Enable Auto World Boss and select a boss. Retry after results or return to its gate if retry is unavailable."), select("bossChoice", "Boss To Repeat", "bosses"),
 		} },
 		{ "Zone Queue", 1, {
 			toggle("zoneQueue", "Use Zone Queue", false, "Farm every eligible enemy within 25 studs of each marker, in placement order. Applies in the overworld."),
@@ -82,7 +82,6 @@ return {
             select("holidayCurrency", "Holiday Currency", "holidayCurrencies", false, "choose", "Holiday Banner only. Never spends the other currency."),
             select("booster", "Luck Booster", "boosters"),
 			slider("pulls", "Pulls Per Summon", 1, 10, 10, "Maximum follows your purchased summon capacity."), toggle("summon", "Auto Summon"),
-			slider("summonTeamSlot", "Summon Team Slot", 0, 5, 0, "0 keeps the current team. Slots 1–5 use Saved Teams."),
 			slider("summonBudget", "Session Summon Budget", 0, 100000, 0, "0 is unlimited. Counts attempted banner costs until the hub reloads.", 50),
 		} },
 		{ "Options", 2, { toggle("unlockBanners", "Auto Unlock Banners") } },
@@ -121,8 +120,6 @@ return {
 		{ "Challenge", 2, {
 			select("raidChoice", "Raid", "raids"), slider("raidTier", "Raid Tier", 0, 10, 0),
 			toggle("raids", "Auto Raid"), toggle("raidChests", "Collect Raid Chests"),
-			slider("raidTeamSlot", "Raid Team Slot", 0, 5, 0, "Equip before selecting or readying a raid. 0 keeps your team."),
-			slider("chestTeamSlot", "Chest Team Slot", 0, 5, 0, "Temporarily equip for all chest claims, then restore. 0 keeps your team."),
 			toggle("useKeys", "Use Keys On Big Chests", true), toggle("raidBossFirst", "Raid Boss First", true),
 			toggle("raidWaitForTeam", "Wait For Team", false, "After teleporting to an enemy in a raid, wait for your team to catch up before attacking."),
 		} },

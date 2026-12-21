@@ -1,19 +1,4 @@
 local Plan=require('../src/LiveLineup')
-do
- local team={"original"}
- local function read()return team end
- local function equip(ids)team=ids;return true end
- local function open()assert(team[1]=="chest");return true end
- assert(Plan.withTeam({"chest"},true,read,equip,open))
- assert(team[1]=="original")
- assert(not Plan.withTeam({"chest"},true,read,equip,function()error("expired")end))
- assert(team[1]=="original")
- assert(not Plan.withTeam({"chest"},true,read,function()return false end,open))
- assert(Plan.withTeam({"raid"},false,read,equip,function()return team[1]=="raid" end))
- assert(team[1]=="raid")
- assert(Plan.withTeam({"chest"},true,read,equip,function()team={"manual"};return true end))
- assert(team[1]=="manual")
-end
 local champions={a={id='cosmic',limited=true},b={id='cosmic',limited=true},c={id='normal'},d={id='other'}}
 local rules={}
 function rules.teamBlock(all,team)
@@ -21,11 +6,6 @@ function rules.teamBlock(all,team)
  for _,uid in ipairs(team)do local c=all[uid];if not c then return 'missing' end;if c.limited and seen[c.id] then return 'duplicate' end;seen[c.id]=true end
  return nil
 end
-assert(Plan.validate({"a","c"},champions,2,rules)[2]=="c")
-assert(not Plan.validate({"a","a"},champions,2,rules))
-assert(not Plan.validate({"a","b"},champions,2,rules))
-assert(not Plan.validate({"missing"},champions,2,rules))
-assert(not Plan.validate({"a","c"},champions,1,rules))
 function rules.legalLineup(all,team)
  local legal={}
  for _,uid in ipairs(team)do table.insert(legal,uid);if rules.teamBlock(all,legal)then table.remove(legal)end end

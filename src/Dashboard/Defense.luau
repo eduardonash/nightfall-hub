@@ -41,21 +41,6 @@ function Defense.crystal(map)
     return goal and goal.Position
 end
 
-function Defense.resume(v)
-    if not v.defense then return "" end
-    return string.format([[
-
-local hub=getgenv().AnimeChampionsDashboard
-if hub and hub.audit and hub.audit().mode=="defense" then
-    hub.setOption("defensePreferred",%q)
-    hub.setOption("defenseCards",%s)
-    hub.setOption("defenseWaves",%s)
-    hub.setOption("defenseRetry",%s)
-    hub.setOption("defense",true)
-end
-]],v.defensePreferred or "might",tostring(v.defenseCards==true),tostring(v.defenseWaves==true),tostring(v.defenseRetry==true))
-end
-
 function Defense.new()
     local r=game.ReplicatedStorage
     local peek=require(r.Packages.Fusion).peek

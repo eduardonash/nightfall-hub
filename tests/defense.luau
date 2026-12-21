@@ -1,6 +1,5 @@
 local D=require("../src/Dashboard/Defense")
 local T=require("../src/LiveTargeting")
-local Startup=require("../src/Dashboard/AutoExecute")
 local v={defense=true,defenseCards=true,defensePreferred="might",defenseWaves=true,defenseRetry=true}
 local offer={wave=5,runId="abc",choices={"fortitude","quickcast","might"}}
 assert(T.instanceCombat("defense",v,false))
@@ -26,13 +25,7 @@ assert(T.pick(c,b,3,v,"defense")==b)
 assert(T.pick(b,c,3,v,"defense")==b)
 a.toCrystal=72
 assert(T.pick(b,a,1,v,"defense")==a)
-local queued
-local startup=Startup.new(123,function(s)queued=s end,"print('hub')")
-startup:depart(D.resume(v))
-assert(queued:find('hub.audit().mode=="defense"',1,true))
-assert(queued:find('hub.setOption("defenseRetry",false)',1,true))
 v.defense=false
-assert(D.resume(v)=="")
 assert(not D.action(v,5,nil,100,101))
 assert(not T.instanceCombat("defense",v,false))
 assert(D.settle(41,10,10,8)==10.15)

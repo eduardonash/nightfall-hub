@@ -271,15 +271,13 @@ function Game.new(state,settings)
             if callback then
                 local selected,currency=v.banner,v.holidayCurrency
                 submit("Summon",function()
-                    return state.withSlot(v.summonTeamSlot,false,function()
-                        local current=settings.values
-                        if current.banner~=selected or (selected=="holiday" and current.holidayCurrency~=currency) then
-                            return false,"Summon selection changed"
-                        end
-                        local fresh, why = self:summonPlan(settings.values,Game.read("Items") or {})
-                        if not fresh then return false, why end
-                        return fresh()
-                    end)
+                    local current=settings.values
+                    if current.banner~=selected or (selected=="holiday" and current.holidayCurrency~=currency) then
+                        return false,"Summon selection changed"
+                    end
+                    local fresh, why = self:summonPlan(settings.values,Game.read("Items") or {})
+                    if not fresh then return false, why end
+                    return fresh()
                 end)
                 return
             end

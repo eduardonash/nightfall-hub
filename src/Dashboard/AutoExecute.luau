@@ -1,5 +1,12 @@
 local AutoExecute = {}
 
+-- This snapshot travels with a single queued launch. No file or profile writes.
+function AutoExecute.snapshot(values,config,spent)
+    local copy=table.clone(values)
+    copy.webhookAddress=nil
+    return {config=config,values=copy,summonSpent=spent or 0}
+end
+
 function AutoExecute.new(universe, queue, loader)
     local self = { available = type(queue) == "function", queued = false }
     self.enabled = self.available
@@ -20,7 +27,7 @@ local ok, err = pcall(function()
 end)
 env.NightfallHubStarting = nil
 if not ok then warn("Nightfall Hub failed to reopen: " .. tostring(err)) end
-]], universe, loader .. (resume or ""))
+]], universe, loader .. "\n" .. (resume or ""))
         local ok, result = pcall(queue, source)
         if not ok or result == false then
             self.queued = false
