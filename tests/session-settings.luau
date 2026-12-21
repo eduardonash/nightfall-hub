@@ -15,6 +15,8 @@ for hop=1,3 do
     assert(v.holidayCurrency=="candy_cane" and v.summonBudget==5000)
 end
 local fresh=Settings.new(Pages)
+fresh:restore({},{},{})
+assert(#fresh.values.targets==0)
 fresh:restore({},catalogs,{})
 assert(not fresh.values.boss and not fresh.values.summon and not fresh.values.farm)
 assert(not fresh.fields.chestTeamSlot and not fresh.fields.raidTeamSlot and not fresh.fields.summonTeamSlot)

@@ -1,5 +1,9 @@
 # Nightfall Hub
 
+## 1.7.38 - Overworld return
+
+Initialize target selections before scanning loaded enemies on arrival. This lets the queued settings restore when a boss run returns directly to a populated world.
+
 ## 1.7.37 - World Boss gate arrival
 
 The Hub checks the selected world's loaded boss gate and its enabled interaction range before challenging. If already in range, it skips the warp. After travel, the Hub checks the gate directly even if the warp completion callback never fires.
