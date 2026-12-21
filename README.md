@@ -4,6 +4,8 @@
 
 Initialize target selections before scanning loaded enemies on arrival. This lets the queued settings restore when a boss run returns directly to a populated world.
 
+Live verification with Roblox MCP confirmed two consecutive Ant King victories on 1.7.38. The Hub returned to the Ant world and entered a new run automatically with Auto World Boss, Repeat Cleared Boss, and Ant King still selected. Auto Farm and Auto Vote stayed off.
+
 ## 1.7.37 - World Boss gate arrival
 
 The Hub checks the selected world's loaded boss gate and its enabled interaction range before challenging. If already in range, it skips the warp. After travel, the Hub checks the gate directly even if the warp completion callback never fires.
