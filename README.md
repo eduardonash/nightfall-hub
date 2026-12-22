@@ -1,5 +1,7 @@
 # Nightfall Hub
 
+[Quick loader and complete Nightfall Hub script](NightfallHub.md)
+
 ## 1.7.41 - Drag the stats strip
 
 Drag anywhere on the strip with a mouse. Use the wheel over the strip to scroll extra materials. On touch screens, drag anywhere when the materials fit. When they overflow, swipe the materials horizontally to scroll, or drag the timer to move in any direction.
