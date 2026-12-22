@@ -23,15 +23,3 @@ foreach ($moduleName in @('Reconnect','WorldBoss','Defense', 'QuestPolicy', 'Ban
 }
 $liveParts.Add([IO.File]::ReadAllText((Join-Path $liveRoot 'src/Live.client.luau')))
 [IO.File]::WriteAllText((Join-Path $liveRoot 'AnimeChampionsX.luau'), ($liveParts -join "`n"), [Text.UTF8Encoding]::new($false))
-
-# Keep the Markdown copy in sync with the standalone build.
-$loaderText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'loader.luau'))
-$scriptText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'AnimeChampionsX.luau'))
-$markdown = @(
-    '# Nightfall Hub', ''
-    '[Setup and settings](README.md) | [Loader](loader.luau) | [Standalone source](AnimeChampionsX.luau)', ''
-    'Run either the quick loader for the latest GitHub build or the complete script below.', ''
-    '## Quick loader', '', '~~~~luau', $loaderText.TrimEnd([char[]]"`r`n"), '~~~~', ''
-    '## Complete script', '', '~~~~luau', $scriptText.TrimEnd([char[]]"`r`n"), '~~~~', ''
-)
-[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'NightfallHub.md'), ($markdown -join "`n"), [Text.UTF8Encoding]::new($false))
